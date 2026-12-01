@@ -11,6 +11,7 @@ ssh "$HOST" "mkdir -p '$APP/releases/$SHA'"
 for b in a-elita-go a-elita-worker a-elita-migrate; do
   [ -f "bin/$b-$SHA" ] || { echo "missing bin/$b-$SHA"; exit 1; }
   rsync -a "bin/$b-$SHA" "$HOST:$APP/releases/$SHA/$b"
+  rsync -a config.yaml "$HOST:$APP/releases/$SHA/config.yaml"
 done
 
 for u in $UNITS; do

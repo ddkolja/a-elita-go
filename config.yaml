@@ -1,0 +1,20 @@
+# A-Elita Go — несекретная конфигурация (референс: MasterErik/translator config.yaml).
+# Секреты (DATABASE_URL, AELITA_TELEGRAM_TOKEN, ADMIN_PASSWORD_HASH) — только в .env.
+# Переменные окружения перекрывают значения этого файла.
+
+# Go-сервер слушает здесь; nginx проксирует на этот порт, неперенесённые
+# маршруты уходят реверс-прокси на Python.
+LISTEN_ADDR: "127.0.0.1:8139"
+LEGACY_ADDR: "http://127.0.0.1:8137"
+
+# Верхняя граница пула соединений на процесс (server и worker — отдельные пулы).
+DB_POOL_MAX: 10
+
+# Бюджет на доработку запросов при остановке ("15s", "1m").
+SHUTDOWN_GRACE: "15s"
+
+# Внешний адрес: база для Origin-проверки мутирующих запросов.
+PUBLIC_URL: "https://a-elita.dieza.net"
+
+# Каталог оригиналов документов (общий с легаси-Python до его остановки).
+UPLOADS_PATH: "/home/ubuntu/crm/data/uploads"

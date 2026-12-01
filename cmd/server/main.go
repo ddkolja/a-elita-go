@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -18,7 +19,12 @@ import (
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	cfg, err := config.Load()
+	cfg, err := config.Load(configPath())
+	if err != nil {
+		slog.Error("config", "err", err)
+		os.Exit(1)
+	}
+	grace, err := cfg.ParseShutdownGrace()
 	if err != nil {
 		slog.Error("config", "err", err)
 		os.Exit(1)
@@ -28,7 +34,7 @@ func main() {
 		os.Exit(1)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err = run(ctx, cfg)
+	err = run(ctx, cfg, grace)
 	stop()
 	if err != nil {
 		slog.Error("server exited", "err", err)
@@ -36,7 +42,13 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, cfg config.Config) error {
+func configPath() string {
+	p := flag.String("config", "config.yaml", "path to non-secret yaml config (secrets come from env)")
+	flag.Parse()
+	return *p
+}
+
+func run(ctx context.Context, cfg config.Config, grace time.Duration) error {
 	pool, err := db.Connect(ctx, db.Config{DatabaseURL: cfg.DatabaseURL, PoolMaxConns: cfg.PoolMaxConns})
 	if err != nil {
 		return err
@@ -61,7 +73,7 @@ func run(ctx context.Context, cfg config.Config) error {
 	case <-ctx.Done():
 	}
 	slog.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownGrace)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), grace)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("shutdown: %w", err)

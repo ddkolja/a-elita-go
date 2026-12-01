@@ -1,59 +1,96 @@
-// Package config читает конфигурацию приложения из переменных окружения.
+// Package config читает конфигурацию приложения: несекретные параметры — из
+// config.yaml, секреты — из .env; переменные окружения перекрывают yaml.
+//
+// Механика взята из референса MasterErik/translator (internal/common/config.go):
+// тег поля — одно и то же имя для yaml-ключа и env-переменной, поэтому
+// env-override делается отражением по тегам, без ручного перечисления полей.
 package config
 
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/joho/godotenv"
+	"gopkg.in/yaml.v3"
 )
 
-// Config — единственный источник настроек server и worker (env, без файлов).
+// DefaultShutdownGrace — бюджет на доработку запросов при остановке сервера.
+const DefaultShutdownGrace = 15 * time.Second
+
+// Config — настройки server и worker. Поля с секретами (DATABASE_URL,
+// AELITA_TELEGRAM_TOKEN, ADMIN_PASSWORD_HASH) в config.yaml не кладём — только .env.
 type Config struct {
-	ListenAddr        string        // LISTEN_ADDR
-	LegacyAddr        string        // LEGACY_ADDR: Python upstream для неперенесённых маршрутов
-	DatabaseURL       string        // DATABASE_URL (search_path задаётся в DSN)
-	PoolMaxConns      int32         // DB_POOL_MAX
-	ShutdownGrace     time.Duration // SHUTDOWN_GRACE
-	PublicURL         string        // PUBLIC_URL: для Origin-проверки
-	UploadsDir        string        // UPLOADS_PATH
-	TelegramToken     string        // AELITA_TELEGRAM_TOKEN
-	AdminPasswordHash string        // ADMIN_PASSWORD_HASH: pbkdf2-sha256$iter$salt$hash; пусто = вход отключён
+	// LISTEN_ADDR — где слушает Go-сервер (nginx проксирует сюда, D1).
+	ListenAddr string `yaml:"LISTEN_ADDR"`
+	// LEGACY_ADDR — Python upstream для неперенесённых маршрутов.
+	LegacyAddr string `yaml:"LEGACY_ADDR"`
+	// DATABASE_URL — search_path задаётся в DSN (options=-csearch_path%3D<schema>).
+	DatabaseURL string `yaml:"DATABASE_URL"`
+	// DB_POOL_MAX — верхняя граница pgxpool на процесс.
+	PoolMaxConns int32 `yaml:"DB_POOL_MAX"`
+	// SHUTDOWN_GRACE — строка-длительность ("15s", "1m"), разбор — ParseShutdownGrace.
+	ShutdownGrace string `yaml:"SHUTDOWN_GRACE"`
+	// PUBLIC_URL — внешний https-адрес: база для Origin-проверки.
+	PublicURL string `yaml:"PUBLIC_URL"`
+	// UPLOADS_PATH — каталог оригиналов документов.
+	UploadsDir string `yaml:"UPLOADS_PATH"`
+	// AELITA_TELEGRAM_TOKEN — токен бота рабочего дневника (секрет).
+	TelegramToken string `yaml:"AELITA_TELEGRAM_TOKEN"`
+	// ADMIN_PASSWORD_HASH — pbkdf2-sha256$iter$salt$hash; пусто = аварийный вход отключён.
+	AdminPasswordHash string `yaml:"ADMIN_PASSWORD_HASH"`
 }
 
-// Load читает env и применяет значения по умолчанию.
-func Load() (Config, error) {
-	c := Config{
-		ListenAddr:        env("LISTEN_ADDR", "127.0.0.1:8139"),
-		LegacyAddr:        env("LEGACY_ADDR", "http://127.0.0.1:8137"),
-		DatabaseURL:       os.Getenv("DATABASE_URL"),
-		PublicURL:         strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"),
-		UploadsDir:        os.Getenv("UPLOADS_PATH"),
-		TelegramToken:     os.Getenv("AELITA_TELEGRAM_TOKEN"),
-		AdminPasswordHash: os.Getenv("ADMIN_PASSWORD_HASH"),
-		ShutdownGrace:     15 * time.Second,
-		PoolMaxConns:      10,
-	}
-	if v := os.Getenv("DB_POOL_MAX"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 32)
+// Load собирает конфиг: дефолты → yaml (path может быть пустым) → .env → env.
+func Load(path string) (Config, error) {
+	c := Config{}
+	if path != "" {
+		data, err := os.ReadFile(path)
 		if err != nil {
-			return c, fmt.Errorf("DB_POOL_MAX: %w", err)
+			return c, fmt.Errorf("reading config file %s: %w", path, err)
 		}
-		c.PoolMaxConns = int32(n)
-	}
-	if v := os.Getenv("SHUTDOWN_GRACE"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil {
-			return c, fmt.Errorf("SHUTDOWN_GRACE: %w", err)
+		if err := yaml.Unmarshal(data, &c); err != nil {
+			return c, fmt.Errorf("parsing config file %s: %w", path, err)
 		}
-		c.ShutdownGrace = d
 	}
+	c.applyDefaults()
+	// .env нужен только для локального запуска; systemd подставляет EnvironmentFile.
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Warn("godotenv: .env not loaded", "err", err)
+	}
+	if err := c.loadFromEnv(); err != nil {
+		return c, fmt.Errorf("loading config from env: %w", err)
+	}
+	c.applyDefaults()
 	return c, nil
 }
 
-// Validate проверяет обязательные значения; вызывается до старта сервера.
+func (c *Config) applyDefaults() {
+	setDefault(&c.ListenAddr, "127.0.0.1:8139")
+	setDefault(&c.LegacyAddr, "http://127.0.0.1:8137")
+	setDefault(&c.PoolMaxConns, 10)
+	setDefault(&c.ShutdownGrace, DefaultShutdownGrace.String())
+	c.PublicURL = strings.TrimRight(c.PublicURL, "/")
+}
+
+// ParseShutdownGrace разбирает SHUTDOWN_GRACE: "" → DefaultShutdownGrace, иначе time.ParseDuration.
+func (c Config) ParseShutdownGrace() (time.Duration, error) {
+	if c.ShutdownGrace == "" {
+		return DefaultShutdownGrace, nil
+	}
+	d, err := time.ParseDuration(c.ShutdownGrace)
+	if err != nil {
+		return 0, fmt.Errorf("SHUTDOWN_GRACE: %w", err)
+	}
+	return d, nil
+}
+
+// Validate проверяет обязательные значения; вызывается до старта процесса.
 func (c Config) Validate() error {
 	if c.DatabaseURL == "" {
 		return errors.New("DATABASE_URL is required")
@@ -67,9 +104,43 @@ func (c Config) Validate() error {
 	return nil
 }
 
-func env(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
+func setDefault[T comparable](v *T, def T) {
+	var zero T
+	if *v == zero {
+		*v = def
 	}
-	return def
+}
+
+// loadFromEnv перекрывает поля yaml значениями env по тегу yaml (string, int, bool).
+func (c *Config) loadFromEnv() error {
+	v := reflect.ValueOf(c).Elem()
+	t := v.Type()
+	for i := 0; i < t.NumField(); i++ {
+		name := t.Field(i).Tag.Get("yaml")
+		if name == "" {
+			continue
+		}
+		raw, ok := os.LookupEnv(name)
+		if !ok || raw == "" {
+			continue
+		}
+		f := v.Field(i)
+		switch f.Kind() {
+		case reflect.String:
+			f.SetString(raw)
+		case reflect.Int32, reflect.Int64, reflect.Int:
+			n, err := strconv.ParseInt(raw, 10, f.Type().Bits())
+			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			f.SetInt(n)
+		case reflect.Bool:
+			b, err := strconv.ParseBool(raw)
+			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			f.SetBool(b)
+		}
+	}
+	return nil
 }
