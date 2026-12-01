@@ -15,10 +15,10 @@ import (
 
 func main() {
 	var b []byte
-	if term.IsTerminal(int(syscall.Stdin)) {
+	if term.IsTerminal(syscall.Stdin) {
 		fmt.Fprint(os.Stderr, "admin password: ")
 		var err error
-		if b, err = term.ReadPassword(int(syscall.Stdin)); err != nil {
+		if b, err = term.ReadPassword(syscall.Stdin); err != nil {
 			fmt.Fprintln(os.Stderr, "read:", err)
 			os.Exit(1)
 		}
