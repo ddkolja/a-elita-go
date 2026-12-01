@@ -1,0 +1,44 @@
+# Архитектура a-elita-go
+
+Карта кода для человека и агента: что где лежит, какие правила действуют. Подробный план —
+`../.hermes/plans/2026-12-01_193857-a-elita-go-migration.md`, аудиты — `../go-migration/INDEX.md`.
+Референс стиля — github.com/MasterErik/translator.
+
+## Раскладка
+
+```
+cmd/server        HTTP: Go-маршруты + реверс-прокси на Python (8137), graceful shutdown
+cmd/worker        фоновые процессы (очередь документов, Telegram) — домены с Ф4/Ф5
+cmd/migrate       goose up|down|status (миграции встроены в бинарник)
+cmd/hashpw        ADMIN_PASSWORD_HASH (pbkdf2-sha256, 600k итераций)
+migrations/       *.sql + embed.go; нумерация сквозная с Python-миграциями после Ф10
+internal/config   config.yaml (несекретное) + .env (секреты) + env-override по тегам
+internal/db       pgxpool, InTx
+internal/dbtest   одноразовая схема crm_test_<hex> для интеграционных тестов (tag integration)
+internal/httpx    Chain, Recover, RequestID, Logging, JSON-ошибки
+internal/legacyproxy  httputil.ReverseProxy → Python, 502 JSON если тот лежит
+internal/auth     вход: Telegram Widget, PBKDF2, серверные сессии, middleware, кука-мост
+internal/app      сборка mux: Go-маршруты, потом "/" → прокси
+web/              HTML из легаси (scripts/extract_pages.py, дословно)
+deploy/           systemd-юниты, release.sh
+```
+
+## Правила
+
+- Домен = пакет в `internal/`: `types.go`, `store.go` (интерфейс у потребителя), `<impl>_pgx.go`,
+  `stub_*.go` для юнит-тестов, `*_test.go`. Интерфейсы маленькие, зависят от `context` и своих типов.
+- Ошибки: sentinel `Err…` + `%w`; тексты на английском, кроме ответов API, которые показывает фронт.
+- SQL: только параметры; pgx ↔ shopspring/decimal напрямую (numeric без потерь проверен).
+- Конфиг: добавить поле с тегом `yaml:"NAME"` в `config.Config` — env-override подхватится сам.
+- Миграции: только вперёд на проде; `-- +goose Down` обязателен (гоняется в тестах).
+- Прокси: маршрут регистрируется в Go только когда он перенесён целиком; `"/api/"` префиксом не регистрировать.
+- Без ИИ/LLM/ML в функционале (ТЗ §1).
+
+## Сессии (Ф3)
+
+- `ael_session` — Go: 32 случайных байта, в базе sha256(token), 7 сут, sliding <72 ч, отзыв `revoked_at`.
+- `session` — кука-мост для Python: HMAC `uid.exp.sig`, секрет `sha256("session:"+TELEGRAM_TOKEN)`,
+  180 сут (байт-в-байт admin.py:784). Ставится и снимается вместе с `ael_session`. Убирается в Ф10.
+- Вход: `/auth/telegram` → подпись Widget → `users` по tg_id/username (дозапись tg_id) →
+  автосоздание менеджера для незнакомца → уведомление владельцам (Bot API) → сессия → 303 `/`.
+- `/signup`, `/`, `/{section}` пока отдает Python (кука `signup` в легаси нигде не ставится — маршрут мёртв).

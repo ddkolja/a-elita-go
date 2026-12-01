@@ -44,6 +44,8 @@ type Config struct {
 	TelegramToken string `yaml:"AELITA_TELEGRAM_TOKEN"`
 	// ADMIN_PASSWORD_HASH — pbkdf2-sha256$iter$salt$hash; пусто = аварийный вход отключён.
 	AdminPasswordHash string `yaml:"ADMIN_PASSWORD_HASH"`
+	// ALLOWED_TG_IDS — платформенные владельцы (бутстрап без записи в users), через запятую.
+	AllowedTgIDs string `yaml:"ALLOWED_TG_IDS"`
 }
 
 // Load собирает конфиг: дефолты → yaml (path может быть пустым) → .env → env.

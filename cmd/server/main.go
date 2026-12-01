@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/a-elita/a-elita-go/internal/app"
+	"github.com/a-elita/a-elita-go/internal/auth"
 	"github.com/a-elita/a-elita-go/internal/config"
 	"github.com/a-elita/a-elita-go/internal/db"
 )
@@ -55,9 +56,22 @@ func run(ctx context.Context, cfg config.Config, grace time.Duration) error {
 	}
 	defer pool.Close()
 
+	// @бота для виджета входа — getMe при старте (main.py:55); сбой не мешает серверу.
+	botUser := ""
+	if cfg.TelegramToken != "" {
+		meCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		botUser, err = auth.BotUsername(meCtx, cfg.TelegramToken)
+		cancel()
+		if err != nil {
+			slog.Warn("telegram getMe failed; login page will show unavailable", "err", err)
+		}
+	}
+	store := auth.NewPgStore(pool)
+	deps := app.Deps{Pool: pool, Store: store, Notifier: auth.TGNotifier{Token: cfg.TelegramToken, Store: store}, BotUsername: botUser}
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           app.Handler(cfg, pool),
+		Handler:           app.Handler(cfg, deps),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		IdleTimeout:       120 * time.Second,

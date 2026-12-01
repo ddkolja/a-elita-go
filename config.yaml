@@ -18,3 +18,6 @@ PUBLIC_URL: "https://a-elita.dieza.net"
 
 # Каталог оригиналов документов (общий с легаси-Python до его остановки).
 UPLOADS_PATH: "/home/ubuntu/crm/data/uploads"
+
+# Платформенные владельцы (бутстрап без строки в users; admin.py:1032) — telegram-id через запятую.
+ALLOWED_TG_IDS: ""

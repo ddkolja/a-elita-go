@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вход · %%BRAND%%</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
+<style>
+  :root, [data-theme="dark"]{
+    --bg:#06090f;--card:#0d131c;--line:rgba(255,255,255,.07);--txt:#eef3f8;--muted:#8fa0b3;
+    --g1:#34d399;--g2:#22d3ee;--gold:#e8c268;--on-grad:#04120c;
+    --bg-r1:rgba(34,211,238,.10);--bg-r2:rgba(52,211,153,.09);
+    --box-grad-a:rgba(255,255,255,.035);--box-grad-b:rgba(255,255,255,.012);
+    --box-shadow:0 30px 80px rgba(0,0,0,.55);--logo-shadow:rgba(52,211,153,.35);
+    --err-bg:rgba(255,107,99,.1);--err-border:rgba(255,107,99,.25);--err-txt:#ff8d86;
+  }
+  [data-theme="light"]{
+    --bg:#eef1f6;--card:#ffffff;--line:rgba(16,24,32,.09);--txt:#141a22;--muted:#5c6b7c;
+    --g1:#0d9a63;--g2:#0891b2;--gold:#a9781a;--on-grad:#ffffff;
+    --bg-r1:rgba(8,145,178,.09);--bg-r2:rgba(13,154,99,.08);
+    --box-grad-a:rgba(16,24,32,.03);--box-grad-b:rgba(16,24,32,.008);
+    --box-shadow:0 30px 70px rgba(16,24,32,.14);--logo-shadow:rgba(13,154,99,.28);
+    --err-bg:rgba(220,63,55,.08);--err-border:rgba(220,63,55,.22);--err-txt:#c8362d;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;color:var(--txt);
+    font-family:'Geist',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    letter-spacing:-.011em;
+    background:
+      radial-gradient(900px 520px at 78% -8%, var(--bg-r1), transparent 60%),
+      radial-gradient(780px 460px at 8% 108%, var(--bg-r2), transparent 60%),
+      var(--bg);transition:background-color .2s,color .2s}
+  .box{background:linear-gradient(180deg, var(--box-grad-a), var(--box-grad-b));
+    border:1px solid var(--line);border-radius:26px;padding:44px 36px;text-align:center;
+    max-width:380px;width:90%;box-shadow:var(--box-shadow);backdrop-filter:blur(10px)}
+  .logo{width:64px;height:64px;border-radius:19px;background:linear-gradient(135deg,var(--g1),var(--g2));
+    color:var(--on-grad);font-weight:800;font-size:30px;display:grid;place-items:center;margin:0 auto 20px;
+    box-shadow:0 12px 34px var(--logo-shadow)}
+  h1{font-size:23px;margin:0 0 4px;letter-spacing:-.4px;font-weight:800}
+  h1 .gold{color:var(--gold)}
+  h1 small{font-size:13px;color:var(--muted);font-weight:700;letter-spacing:2px;vertical-align:2px}
+  p{color:var(--muted);font-size:14px;margin:8px 0 26px;line-height:1.5}
+  .err{background:var(--err-bg);color:var(--err-txt);border:1px solid var(--err-border);
+    border-radius:13px;padding:11px;font-size:13px;margin-bottom:18px}
+  .tg{display:flex;justify-content:center;min-height:48px}
+
+</style>
+<script>
+(function(){
+  var p = localStorage.getItem('theme') || 'system';
+  var t = (p==='light'||p==='dark') ? p : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  document.documentElement.setAttribute('data-theme', t);
+})();
+// Авто-восстановление сессии: если кука слетела (напр. встроенный браузер Telegram),
+// но в localStorage есть токен — ставим куку и заходим. Одна попытка, без петли.
+(function(){
+  try{
+    var tok = localStorage.getItem('sess');
+    if(tok && sessionStorage.getItem('rtry')!=='1'){
+      sessionStorage.setItem('rtry','1');
+      document.cookie = 'session='+tok+'; path=/; max-age=15552000; samesite=lax; secure';
+      location.replace('/'); return;
+    }
+    localStorage.removeItem('sess');   // токен протух — покажем вход через Telegram
+  }catch(e){}
+})();
+</script>
+</head>
+<body>
+  <div class="box">
+    <div class="logo">Æ</div>
+    <h1>%%BRAND%%</h1>
+    <p>Личный кабинет управления продажами.<br>Вход через Telegram — только для своих.</p>
+    __ERR__
+    <div class="tg">
+      <script async src="https://telegram.org/js/telegram-widget.js?22"
+        data-telegram-login="__BOT__" data-size="large" data-userpic="false"
+        data-auth-url="/auth/telegram" data-request-access="write"></script>
+    </div>
+  </div>
+</body></html>

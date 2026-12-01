@@ -2,33 +2,64 @@
 package app
 
 import (
+	"context"
 	"net/http"
+	"strconv"
+	"strings"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/a-elita/a-elita-go/internal/auth"
 	"github.com/a-elita/a-elita-go/internal/config"
 	"github.com/a-elita/a-elita-go/internal/httpx"
 	"github.com/a-elita/a-elita-go/internal/legacyproxy"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// Deps — внешние зависимости обработчиков. В тестах Store и Pool могут быть nil
+// (тогда auth-маршруты не регистрируются, всё уходит в прокси; /ready отвечает 503).
+type Deps struct {
+	Pool        *pgxpool.Pool
+	Store       auth.Store
+	Notifier    auth.Notifier
+	BotUsername string // getMe при старте; "" — страница входа покажет «недоступен» (admin.py:1293)
+}
+
 // Handler возвращает корневой http.Handler: Go-маршруты + прокси на Python.
-// pool == nil допустим только в тестах (тогда /ready отвечает 503).
-func Handler(cfg config.Config, pool *pgxpool.Pool) http.Handler {
+func Handler(cfg config.Config, d Deps) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
-		if pool == nil {
+		if d.Pool == nil {
 			httpx.Error(w, r, http.StatusServiceUnavailable, "database unavailable")
 			return
 		}
-		if err := pool.Ping(r.Context()); err != nil {
+		if err := d.Pool.Ping(r.Context()); err != nil {
 			httpx.Error(w, r, http.StatusServiceUnavailable, "database unavailable")
 			return
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	// /health и всё неперенесённое — Python (тело /health содержит состояние бота, Ф5).
+	if d.Store != nil {
+		svc := auth.New(d.Store, d.Notifier, auth.Options{
+			BotToken: cfg.TelegramToken, AllowedTgIDs: ParseTgIDs(cfg.AllowedTgIDs), AdminPasswordHash: cfg.AdminPasswordHash,
+		})
+		store := d.Store
+		auth.Handlers{
+			Svc: svc, LegacySecret: auth.LegacySecret(cfg.TelegramToken), SecureCookie: true,
+			BotUsername: func(context.Context) string { return d.BotUsername },
+			SystemName: func(ctx context.Context) string {
+				v, err := store.SettingGet(ctx, "system_name", "CRM")
+				if err != nil {
+					return "CRM"
+				}
+				return v
+			},
+		}.Routes(mux)
+	}
+
+	// /health, HTML-каркас панели и всё неперенесённое — Python (тело /health содержит
+	// состояние бота, Ф5; `/` и разделы отдаёт Python, пока Go не начнёт собирать страницу).
 	legacy, err := legacyproxy.New(cfg.LegacyAddr)
 	if err != nil {
 		panic(err) // ошибка конфигурации, ловится тестами
@@ -36,4 +67,26 @@ func Handler(cfg config.Config, pool *pgxpool.Pool) http.Handler {
 	mux.Handle("/", legacy)
 
 	return httpx.Chain(mux, httpx.Recover, httpx.RequestIDMW, httpx.Logging)
+}
+
+// ParseTgIDs — "1, 23,456" → []int64 (ALLOWED_TG_IDS как в config.py:63).
+func ParseTgIDs(raw string) []int64 {
+	var out []int64
+	for _, p := range strings.Split(raw, ",") {
+		if p = strings.TrimSpace(p); p == "" {
+			continue
+		}
+		if n, err := strconv.ParseInt(p, 10, 64); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// AuthMiddleware — guard для будущих Go API-маршрутов (SEC-4 Origin-проверка внутри).
+func AuthMiddleware(cfg config.Config, d Deps) (auth.Middleware, bool) {
+	if d.Store == nil {
+		return auth.Middleware{}, false
+	}
+	return auth.Middleware{Svc: auth.New(d.Store, d.Notifier, auth.Options{BotToken: cfg.TelegramToken}), PublicURL: cfg.PublicURL, SecureCookie: true}, true
 }
