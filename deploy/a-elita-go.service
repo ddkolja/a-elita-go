@@ -1,0 +1,17 @@
+[Unit]
+Description=A-Elita Go server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/crm-go
+EnvironmentFile=/home/ubuntu/crm/.env
+ExecStart=/home/ubuntu/crm-go/current/a-elita-go
+Restart=always
+RestartSec=5
+# Жёсткие лимиты: файлы и OCR обрабатывает worker, не server
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: standard
+  enable: [gocritic, misspell, unconvert, wastedassign, copyloopvar]
+  settings:
+    gocritic:
+      enabled-tags: [diagnostic, style]
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gocritic]
+formatters:
+  enable: [gofmt]

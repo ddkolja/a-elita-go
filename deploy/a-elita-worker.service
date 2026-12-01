@@ -1,0 +1,16 @@
+[Unit]
+Description=A-Elita Go worker (document queue, Telegram bot)
+After=network-online.target a-elita-go.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/crm-go
+EnvironmentFile=/home/ubuntu/crm/.env
+ExecStart=/home/ubuntu/crm-go/current/a-elita-worker
+Restart=always
+RestartSec=5
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target
