@@ -155,7 +155,7 @@ func TestPDF_ScanOCR(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	img, err := png.Decode(f)
 	if err != nil {
 		t.Fatal(err)
@@ -187,11 +187,11 @@ func TestExec_TimeoutKills(t *testing.T) {
 
 func TestXlsx(t *testing.T) {
 	f := excelize.NewFile()
-	f.SetSheetName("Sheet1", "Отчёт")
-	f.SetCellValue("Отчёт", "A1", "Наименование")
-	f.SetCellValue("Отчёт", "B1", "Сумма")
-	f.SetCellValue("Отчёт", "A2", "Услуга\x00 с NUL")
-	f.SetCellValue("Отчёт", "B2", 100.5)
+	_ = f.SetSheetName("Sheet1", "Отчёт")
+	_ = f.SetCellValue("Отчёт", "A1", "Наименование")
+	_ = f.SetCellValue("Отчёт", "B1", "Сумма")
+	_ = f.SetCellValue("Отчёт", "A2", "Услуга\x00 с NUL")
+	_ = f.SetCellValue("Отчёт", "B2", 100.5)
 	p := filepath.Join(t.TempDir(), "x.xlsx")
 	if err := f.SaveAs(p); err != nil {
 		t.Fatal(err)
@@ -213,9 +213,9 @@ func writeDocx(t *testing.T, documentXML string) string {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	w, _ := zw.Create("[Content_Types].xml")
-	w.Write([]byte(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`))
+	_, _ = w.Write([]byte(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`))
 	w, _ = zw.Create("word/document.xml")
-	w.Write([]byte(documentXML))
+	_, _ = w.Write([]byte(documentXML))
 	zw.Close()
 	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
@@ -245,25 +245,25 @@ func TestDocx(t *testing.T) {
 func TestUnsupportedAndFallback(t *testing.T) {
 	tmp := t.TempDir()
 	exe := filepath.Join(tmp, "a.exe")
-	os.WriteFile(exe, []byte("MZ\x00\x00binary"), 0o644)
+	_ = os.WriteFile(exe, []byte("MZ\x00\x00binary"), 0o644)
 	r, err := Extract(context.Background(), exe, "", Default())
 	if !errors.Is(err, ErrUnsupported) || r.Engine != "unknown" {
 		t.Fatalf("err=%v r=%+v", err, r)
 	}
 	txt := filepath.Join(tmp, "notes.txt")
-	os.WriteFile(txt, []byte("Invoice 7 total 5 EUR"), 0o644)
+	_ = os.WriteFile(txt, []byte("Invoice 7 total 5 EUR"), 0o644)
 	r, err = Extract(context.Background(), txt, "", Default())
 	if err != nil || r.Engine != "text" || r.Text != "Invoice 7 total 5 EUR" {
 		t.Fatalf("err=%v r=%+v", err, r)
 	}
 	csvP := filepath.Join(tmp, "t.csv")
-	os.WriteFile(csvP, []byte("a,b\n1,\n,\"x\"\n"), 0o644)
+	_ = os.WriteFile(csvP, []byte("a,b\n1,\n,\"x\"\n"), 0o644)
 	r, _ = Extract(context.Background(), csvP, "", Default())
 	if r.Engine != "csv" || r.Text != "a | b\n1\nx\n" {
 		t.Fatalf("csv r=%+v", r)
 	}
 	xmlP := filepath.Join(tmp, "t.xml")
-	os.WriteFile(xmlP, []byte("<a><b>Счёт</b><c>7</c></a>"), 0o644)
+	_ = os.WriteFile(xmlP, []byte("<a><b>Счёт</b><c>7</c></a>"), 0o644)
 	r, _ = Extract(context.Background(), xmlP, "", Default())
 	if r.Engine != "xml" || r.Text != "Счёт\n7" {
 		t.Fatalf("xml r=%+v", r)
@@ -285,9 +285,9 @@ func FuzzDocx(f *testing.F) {
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
 		w, _ := zw.Create("word/document.xml")
-		w.Write(documentXML)
-		zw.Close()
-		os.WriteFile(p, buf.Bytes(), 0o644)
+		_, _ = w.Write(documentXML)
+		_ = zw.Close()
+		_ = os.WriteFile(p, buf.Bytes(), 0o644)
 		_, _ = Extract(context.Background(), p, "", Default()) // не должно паниковать
 	})
 }
@@ -297,7 +297,7 @@ func FuzzXlsx(f *testing.F) {
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		p := filepath.Join(t.TempDir(), "x.xlsx")
-		os.WriteFile(p, raw, 0o644)
+		_ = os.WriteFile(p, raw, 0o644)
 		_, _ = Extract(context.Background(), p, "", Default()) // не должно паниковать
 	})
 }
