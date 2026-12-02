@@ -1,5 +1,5 @@
 // worker — фоновые процессы A-Elita (очередь распознавания документов, Telegram-бот).
-// Домены добавляются в фазах 4–5; сейчас — только подключение и graceful shutdown.
+// Домены добавляются в фазах 4–5; сейчас — очередь распознавания документов (фаза 4.8/4.9).
 package main
 
 import (
@@ -11,6 +11,8 @@ import (
 
 	"github.com/ddkolja/a-elita-go/internal/config"
 	"github.com/ddkolja/a-elita-go/internal/db"
+	"github.com/ddkolja/a-elita-go/internal/documents"
+	"github.com/ddkolja/a-elita-go/internal/documents/jobs"
 )
 
 func main() {
@@ -40,7 +42,15 @@ func run(ctx context.Context, cfg config.Config) error {
 	}
 	defer pool.Close()
 	slog.Info("worker started")
+
+	// Очередь распознавания документов (фаза 4.8/4.9): Ensure каждые 300 с, 2 воркера.
+	queue := jobs.New(pool)
+	pipeline := documents.New(pool, cfg.UploadsDir)
+	worker := jobs.NewWorker(queue, pipeline, jobs.DefaultWorker)
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- worker.Run(ctx) }()
 	<-ctx.Done()
 	slog.Info("worker stopped")
-	return nil
+	return <-errCh
 }

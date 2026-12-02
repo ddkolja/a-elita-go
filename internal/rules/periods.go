@@ -51,3 +51,22 @@ func absDays(a, b Date) int {
 }
 
 func daysBetween(a, b Date) int { return int(toTime(a).Sub(toTime(b)).Hours() / 24) }
+
+// ParseISO — строгий YYYY-MM-DD (date.fromisoformat в pipeline.py:132-144): иначе ok=false.
+func ParseISO(s string) (Date, bool) {
+	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
+		return Date{}, false
+	}
+	for i := 0; i < 10; i++ {
+		if i == 4 || i == 7 {
+			continue
+		}
+		if s[i] < '0' || s[i] > '9' {
+			return Date{}, false
+		}
+	}
+	y := int(s[0]-'0')*1000 + int(s[1]-'0')*100 + int(s[2]-'0')*10 + int(s[3]-'0')
+	m := int(s[5]-'0')*10 + int(s[6]-'0')
+	d := int(s[8]-'0')*10 + int(s[9]-'0')
+	return pyDate(y, m, d)
+}

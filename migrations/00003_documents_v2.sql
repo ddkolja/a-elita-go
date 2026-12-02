@@ -3,7 +3,9 @@
 -- Обратно совместимо: Python до переключения продолжает писать старые статусы — поэтому в Down
 -- статусная колонка возвращается к старому CHECK.
 
--- 1. D9: статусы unprocessed/processing/ready/error + needs_review → pending/processing/done/needs_review/error
+-- 1. D9: статусы unprocessed/processing/ready/error + needs_review → pending/processing/done/needs_review/error.
+--    Обратная совместимость (D14): CHECK допускает и старые значения ('unprocessed','ready') — Python
+--    (пайплайн/routes) при откате продолжает писать их без ошибок; Go пишет только новые.
 ALTER TABLE document_records DROP CONSTRAINT IF EXISTS document_records_processing_status_check;
 UPDATE document_records SET processing_status = CASE
         WHEN processing_status = 'unprocessed' THEN 'pending'
@@ -14,7 +16,7 @@ UPDATE document_records SET processing_status = CASE
     WHERE processing_status IN ('unprocessed', 'ready');
 ALTER TABLE document_records
     ADD CONSTRAINT document_records_processing_status_check
-    CHECK (processing_status IN ('pending', 'processing', 'done', 'needs_review', 'error'));
+    CHECK (processing_status IN ('pending', 'processing', 'done', 'needs_review', 'error', 'unprocessed', 'ready'));
 ALTER TABLE document_records ALTER COLUMN processing_status SET DEFAULT 'pending';
 
 -- 2. operation_date (ТЗ §17: дата операции), verified_at (когда подтверждено)

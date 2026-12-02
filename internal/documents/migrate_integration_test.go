@@ -85,6 +85,16 @@ func TestMigration0003_StatusMappingUpThenDown(t *testing.T) {
 			t.Fatalf("status %q = %d, want %d (all: %v)", k, got[k], v, got)
 		}
 	}
+	// обратная совместимость: Python ('ready'/'unprocessed') продолжает работать после миграции
+	if _, err := pool.Exec(ctx, `UPDATE document_records SET processing_status='ready'
+	    WHERE id = (SELECT id FROM document_records WHERE processing_status='done' LIMIT 1)`); err != nil {
+		t.Fatalf("legacy status 'ready' must stay allowed for Python during rollback: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE document_records SET processing_status='unprocessed'
+	    WHERE id = (SELECT id FROM document_records WHERE processing_status='pending' LIMIT 1)`); err != nil {
+		t.Fatalf("legacy status 'unprocessed' must stay allowed: %v", err)
+	}
+	// после этого в таблице 1 ready (бывш. done) и 1 unprocessed (бывш. pending) — учтено в проверке down
 	// новые объекты
 	var ok bool
 	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'document_records' AND column_name IN ('operation_date','verified_at') GROUP BY table_name HAVING count(*) = 2)`).Scan(&ok); err != nil || !ok {

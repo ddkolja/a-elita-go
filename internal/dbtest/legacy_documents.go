@@ -5,6 +5,10 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+
+	"github.com/ddkolja/a-elita-go/migrations"
 )
 
 // DocumentsDDL — минимум легаси-таблиц документов (schema-prod_53bdf7e.sql, дословно по колонкам
@@ -40,7 +44,8 @@ CREATE TABLE document_extractions (
     page_count integer NOT NULL DEFAULT 0,
     text text NOT NULL DEFAULT '',
     text_pages jsonb NOT NULL DEFAULT '[]',
-    created_at timestamptz NOT NULL DEFAULT now()
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, document_id, file_sha256, engine)
 );
 CREATE TABLE document_facts (
     tenant_id bigint NOT NULL,
@@ -78,7 +83,8 @@ CREATE TABLE stored_files (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE kv (k text PRIMARY KEY, v text NOT NULL);
-CREATE TABLE document_audit_events (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, document_id uuid NOT NULL, actor_user_id bigint, action text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE document_audit_events (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, document_id uuid NOT NULL, actor_user_id bigint, action text NOT NULL DEFAULT '', detail jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE firms (id bigint PRIMARY KEY, tenant_id bigint NOT NULL, name text NOT NULL DEFAULT '');
 CREATE TABLE document_comments (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, document_id uuid NOT NULL, author_user_id bigint, body text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE document_package_draft_items (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, draft_id uuid NOT NULL, document_id uuid NOT NULL, file_id uuid NOT NULL DEFAULT gen_random_uuid());
 CREATE TABLE document_package_drafts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id bigint NOT NULL, owner_user_id bigint, name text NOT NULL DEFAULT '');
@@ -94,4 +100,24 @@ func ApplyLegacyDocuments(t testing.TB, pool *pgxpool.Pool) {
 	if _, err := pool.Exec(context.Background(), DocumentsDDL); err != nil {
 		t.Fatalf("legacy documents ddl: %v", err)
 	}
+}
+
+// MigrateUp — применить все миграции репозитория (goose) и откатить в cleanup.
+func MigrateUp(t testing.TB, pool *pgxpool.Pool) {
+	t.Helper()
+	sqldb := stdlib.OpenDB(*pool.Config().ConnConfig)
+	t.Cleanup(func() { _ = sqldb.Close() })
+	goose.SetBaseFS(migrations.FS)
+	t.Cleanup(func() { goose.SetBaseFS(nil) })
+	if err := goose.SetDialect("postgres"); err != nil {
+		t.Fatal(err)
+	}
+	if err := goose.UpContext(context.Background(), sqldb, "."); err != nil {
+		t.Fatalf("goose up: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := goose.DownContext(context.Background(), sqldb, "."); err != nil {
+			t.Errorf("goose down: %v", err)
+		}
+	})
 }
