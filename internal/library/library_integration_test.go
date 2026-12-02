@@ -36,15 +36,16 @@ func (g *fakeGuard) Require(next http.Handler) http.Handler {
 }
 
 type env struct {
-	t      *testing.T
-	d      Deps
-	mux    *http.ServeMux
-	guard  *fakeGuard
-	ups    string
-	tenant int64
-	firmA  int64
-	firmB  int64
-	user   int64
+	lastHandler string
+	t           *testing.T
+	d           Deps
+	mux         *http.ServeMux
+	guard       *fakeGuard
+	ups         string
+	tenant      int64
+	firmA       int64
+	firmB       int64
+	user        int64
 }
 
 func setup(t *testing.T) *env {
@@ -90,8 +91,12 @@ func (e *env) do(method, path, body string) (int, []byte) {
 	}
 	w := httptest.NewRecorder()
 	e.mux.ServeHTTP(w, req)
+	e.lastHandler = w.Header().Get("X-Handler")
 	return w.Code, w.Body.Bytes()
 }
+
+// lastHandler — `X-Handler` последнего ответа (приёмка 4.13: Go-маршруты помечены «go»).
+func (e *env) lastHandlerIsGo() bool { return e.lastHandler == "go" }
 
 func (e *env) json(method, path, body string, want int) map[string]any {
 	e.t.Helper()
@@ -705,6 +710,12 @@ func TestLibrary_PackagesDraftsZip(t *testing.T) {
 func TestLibrary_Pages(t *testing.T) {
 	e := setup(t)
 	a := e.seedDoc(e.firmA, "A", "a.pdf", []byte("a"))
+	for _, p := range []string{"/api/library/recognition/progress", "/api/library/documents", "/api/library/months", "/api/library/packages", "/api/library/exports", "/api/library/taxonomy", "/documents", "/library/" + a, "/documents/app.js", "/api/library/documents/" + a + "/file"} {
+		code, _ := e.do("GET", p, "")
+		if code != 200 || !e.lastHandlerIsGo() {
+			t.Errorf("%s: code=%d X-Handler=%q", p, code, e.lastHandler)
+		}
+	}
 	code, body := e.do("GET", "/documents", "")
 	if code != 200 || !strings.Contains(string(body), `type="checkbox"`) || !strings.Contains(string(body), `id="selectionCount"`) {
 		t.Fatalf("GET /documents: %d %.200s", code, body)

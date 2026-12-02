@@ -38,10 +38,19 @@ type Guard interface {
 	Require(next http.Handler) http.Handler
 }
 
+// goHeader — `X-Handler: go` на ответах обработчиков вне wrapper `g` (файл, ZIP, страницы).
+func goHeader(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Handler", "go")
+		next.ServeHTTP(w, r)
+	})
+}
+
 // Routes регистрирует маршруты; guard.Require — сессия (require_auth), раздел — как в Python.
 func (d Deps) Routes(mux *http.ServeMux, mw Guard) {
 	g := func(sections []string, h func(r *http.Request) (any, error)) http.Handler {
 		return mw.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Handler", "go")
 			p, _ := auth.FromContext(r.Context())
 			if p == nil || !p.HasPerm(sections...) {
 				httpx.Error(w, r, http.StatusForbidden, "Раздел недоступен")
@@ -71,7 +80,7 @@ func (d Deps) Routes(mux *http.ServeMux, mw Guard) {
 	mux.Handle("PUT /api/library/documents/{document_id}/facts", g(acct, d.editFact))
 	mux.Handle("POST /api/library/documents/{document_id}/reanalyze", g(acct, d.reanalyze))
 	mux.Handle("POST /api/library/documents/{document_id}/comments", g(both, d.addComment))
-	mux.Handle("GET /api/library/documents/{document_id}/file", mw.Require(d.fileHandler(both)))
+	mux.Handle("GET /api/library/documents/{document_id}/file", mw.Require(goHeader(d.fileHandler(both))))
 	mux.Handle("POST /api/library/documents/bulk-classify", g(acct, d.bulkClassify))
 	mux.Handle("GET /api/library/taxonomy", g(both, d.taxonomy))
 	mux.Handle("POST /api/library/taxonomy/{name}", g(acct, d.taxonomyCreate))
@@ -88,7 +97,7 @@ func (d Deps) Routes(mux *http.ServeMux, mw Guard) {
 	mux.Handle("GET /api/library/packages", g(acct, d.listPackages))
 	mux.Handle("GET /api/library/packages/{package_id}", g(acct, d.packageDetail))
 	mux.Handle("GET /api/library/packages/{package_id}/late-documents", g(acct, d.lateDocuments))
-	mux.Handle("GET /api/library/packages/{package_id}/zip", mw.Require(http.HandlerFunc(d.downloadPackage)))
+	mux.Handle("GET /api/library/packages/{package_id}/zip", mw.Require(goHeader(http.HandlerFunc(d.downloadPackage))))
 	mux.Handle("POST /api/library/packages/{package_id}/transfers", g(acct, d.confirmTransfer))
 	mux.Handle("GET /library/source/{source_type}/{source_id}", g(acct, d.sourceDocument))
 }

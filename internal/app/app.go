@@ -13,6 +13,7 @@ import (
 	"github.com/ddkolja/a-elita-go/internal/config"
 	"github.com/ddkolja/a-elita-go/internal/httpx"
 	"github.com/ddkolja/a-elita-go/internal/legacyproxy"
+	"github.com/ddkolja/a-elita-go/internal/library"
 )
 
 // Deps — внешние зависимости обработчиков. В тестах Store и Pool могут быть nil
@@ -56,6 +57,15 @@ func Handler(cfg config.Config, d Deps) http.Handler {
 				return v
 			},
 		}.Routes(mux)
+	}
+	if d.Pool != nil && d.Store != nil {
+		// Фаза 4.13: библиотека документов — Go (API `/api/library/*` + страницы `/documents`, `/library*`);
+		// эти пути больше не доходят до прокси на Python. Ответы помечены `X-Handler: go`.
+		if mw, ok := AuthMiddleware(cfg, d); ok {
+			lib := library.Deps{Pool: d.Pool, Uploads: cfg.UploadsDir}
+			lib.Routes(mux, mw)
+			lib.Pages(mux, mw)
+		}
 	}
 
 	// /health, HTML-каркас панели и всё неперенесённое — Python (тело /health содержит

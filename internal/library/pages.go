@@ -34,11 +34,11 @@ func (d Deps) Pages(mux *http.ServeMux, mw Guard) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(b) //nolint:errcheck // ответ клиенту; обрыв соединения не меняет состояние
 	}
-	mux.Handle("GET /documents", mw.Require(http.HandlerFunc(page)))
-	mux.Handle("GET /documents/", mw.Require(http.HandlerFunc(page)))
-	mux.Handle("GET /library", mw.Require(http.HandlerFunc(page)))
-	mux.Handle("GET /library/{record}", mw.Require(http.HandlerFunc(d.recordPage)))
-	mux.Handle("GET /documents/app.js", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /documents", mw.Require(goHeader(http.HandlerFunc(page))))
+	mux.Handle("GET /documents/", mw.Require(goHeader(http.HandlerFunc(page))))
+	mux.Handle("GET /library", mw.Require(goHeader(http.HandlerFunc(page))))
+	mux.Handle("GET /library/{record}", mw.Require(goHeader(http.HandlerFunc(d.recordPage))))
+	mux.Handle("GET /documents/app.js", goHeader(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, err := web.DocumentsApp()
 		if err != nil {
 			writeErr(w, r, err)
@@ -47,7 +47,7 @@ func (d Deps) Pages(mux *http.ServeMux, mw Guard) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(b) //nolint:errcheck // ответ клиенту
-	}))
+	})))
 }
 
 // recordPage — page.py library_record: путь = uuid или package-uuid, иначе 404; существование в доступных фирмах.
