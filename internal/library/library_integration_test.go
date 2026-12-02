@@ -3,6 +3,8 @@
 package library
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -545,7 +547,7 @@ func TestLibrary_ExtrasMonthsVerifyDeleteExports(t *testing.T) {
 	}
 	e.exec(`INSERT INTO document_packages(id,tenant_id,firm_id,name,period_start,period_end,created_by_user_id) VALUES ('11111111-1111-1111-1111-111111111111',$1,$2,'Комплект','2026-01-01','2026-01-31',7)`, e.tenant, e.firmA)
 	e.exec(`INSERT INTO document_package_transfers(tenant_id,package_id,recipient,confirmed_by_user_id,note) VALUES ($1,'11111111-1111-1111-1111-111111111111','Банк',7,'')`, e.tenant)
-	e.exec(`INSERT INTO document_package_items(tenant_id,package_id,document_id) VALUES ($1,'11111111-1111-1111-1111-111111111111',$2)`, e.tenant, a)
+	e.exec(`INSERT INTO document_package_items(tenant_id,package_id,document_id,file_id,file_sha256,archive_path,ordinal) SELECT $1,'11111111-1111-1111-1111-111111111111',id,file_id,'x','0001_a.pdf',1 FROM document_records WHERE id = $2`, e.tenant, a)
 	m = e.json("GET", "/api/library/exports", "", 200)
 	ex := m["items"].([]any)
 	if len(ex) != 1 || ex[0].(map[string]any)["recipient"] != "Банк" || ex[0].(map[string]any)["documents"].(float64) != 1 || ex[0].(map[string]any)["confirmed_at"] == nil {
@@ -554,5 +556,146 @@ func TestLibrary_ExtrasMonthsVerifyDeleteExports(t *testing.T) {
 	e.guard.p = &auth.Principal{Role: "manager", TenantID: &e.tenant, FirmIDs: []int64{e.firmB}, UserID: &e.user, Perms: []string{"accounting"}}
 	if m = e.json("GET", "/api/library/exports", "", 200); len(m["items"].([]any)) != 0 {
 		t.Fatalf("foreign firm exports: %v", m)
+	}
+}
+
+func TestLibrary_PackagesDraftsZip(t *testing.T) {
+	e := setup(t)
+	e.guard.p = &auth.Principal{Role: "manager", TenantID: &e.tenant, FirmIDs: []int64{e.firmA}, UserID: &e.user, Perms: []string{"accounting"}}
+	a := e.seedDoc(e.firmA, "A", "a.pdf", []byte("pdf-content-a"))
+	b := e.seedDoc(e.firmA, "B", "b.pdf", []byte("pdf-content-b"))
+	foreign := e.seedDoc(e.firmB, "F", "f.pdf", []byte("f"))
+	e.exec(`INSERT INTO document_categories(id,tenant_id,name) VALUES (40,$1,'Счета')`, e.tenant)
+	e.exec(`INSERT INTO document_category_links VALUES ($1,$2,40)`, e.tenant, a)
+
+	m := e.json("POST", "/api/library/drafts", "", 200)
+	draft := m["id"].(string)
+	if ids := m["document_ids"].([]any); len(ids) != 0 {
+		t.Fatalf("fresh draft: %v", m)
+	}
+	m = e.json("PUT", "/api/library/drafts/"+draft+"/items", `{"document_ids":["`+b+`","`+a+`","`+a+`"],"mode":"add"}`, 200)
+	if ids := m["document_ids"].([]any); len(ids) != 2 {
+		t.Fatalf("draft add: %v", m)
+	}
+	if code, body := e.do("PUT", "/api/library/drafts/"+draft+"/items", `{"document_ids":["`+foreign+`"]}`); code != 404 || !strings.Contains(string(body), "Часть документов недоступна") {
+		t.Fatalf("foreign doc in draft: %d %s", code, body)
+	}
+	if code, _ := e.do("PUT", "/api/library/drafts/"+draft+"/items", `{"document_ids":["`+a+`"],"mode":"x"}`); code != 400 {
+		t.Fatalf("bad mode: %d", code)
+	}
+	m = e.json("PUT", "/api/library/drafts/"+draft+"/items", `{"document_ids":["`+a+`"],"mode":"remove"}`, 200)
+	if ids := m["document_ids"].([]any); len(ids) != 1 || ids[0] != b {
+		t.Fatalf("draft remove: %v", m)
+	}
+	other := int64(8)
+	e.guard.p = &auth.Principal{Role: "manager", TenantID: &e.tenant, FirmIDs: []int64{e.firmA}, UserID: &other, Perms: []string{"accounting"}}
+	if code, _ := e.do("GET", "/api/library/drafts/"+draft, ""); code != 404 {
+		t.Fatalf("draft of another owner must be 404, got %d", code)
+	}
+	e.guard.p = &auth.Principal{Role: "manager", TenantID: &e.tenant, FirmIDs: []int64{e.firmA}, UserID: &e.user, Perms: []string{"accounting"}}
+
+	if code, body := e.do("POST", "/api/library/packages", `{"name":"  ","period_start":"2026-01-01","period_end":"2026-01-31","document_ids":["`+a+`"]}`); code != 400 || !strings.Contains(string(body), "Проверьте название и период") {
+		t.Fatalf("blank name: %d %s", code, body)
+	}
+	if code, _ := e.do("POST", "/api/library/packages", `{"name":"K","period_start":"2026-01-01","period_end":"2026-01-31","document_ids":["`+foreign+`"]}`); code != 404 {
+		t.Fatalf("foreign doc in package: %d", code)
+	}
+	if code, _ := e.do("POST", "/api/library/packages", `{"name":"K","period_start":"2026-01-01","period_end":"2026-01-31","document_ids":[]}`); code != 422 {
+		t.Fatalf("empty docs: %d", code)
+	}
+	if code, _ := e.do("POST", "/api/library/packages", `{"name":"K","period_start":"2026-02-01","period_end":"2026-01-31","document_ids":["`+a+`"]}`); code != 400 {
+		t.Fatalf("bad period: %d", code)
+	}
+	m = e.json("POST", "/api/library/packages", `{"name":" Комплект Q1 ","period_start":"2026-01-01","period_end":"2026-03-31","document_ids":["`+b+`","`+a+`"],"group_by_category":true}`, 200)
+	pkg := m["id"].(string)
+	if m["document_count"].(float64) != 2 || m["status"] != "ready" {
+		t.Fatalf("create: %v", m)
+	}
+	m = e.json("GET", "/api/library/packages", "", 200)
+	items := m["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["name"] != "Комплект Q1" || items[0].(map[string]any)["transferred"] != false || items[0].(map[string]any)["document_count"].(float64) != 2 {
+		t.Fatalf("list: %v", m)
+	}
+	m = e.json("GET", "/api/library/packages/"+pkg, "", 200)
+	pi := m["items"].([]any)
+	p0 := pi[0].(map[string]any)
+	p1 := pi[1].(map[string]any)
+	if len(pi) != 2 || p0["archive_path"] != "Без категории/0001_"+b[:8]+"_b.pdf.pdf" || p1["archive_path"] != "Счета/0002_"+a[:8]+"_a.pdf.pdf" {
+		t.Fatalf("items: %v", m["items"])
+	}
+	if pk := m["package"].(map[string]any); pk["manifest_sha256"] == nil || pk["firm_id"] != float64(e.firmA) {
+		t.Fatalf("package: %v", pk)
+	}
+	if m = e.json("GET", "/api/library/packages/"+pkg+"/late-documents", "", 200); m["count"].(float64) != 0 {
+		t.Fatalf("late: %v", m)
+	}
+	if code, _ := e.do("GET", "/api/library/packages/00000000-0000-0000-0000-000000000000", ""); code != 404 {
+		t.Fatalf("missing package: %d", code)
+	}
+	if code, _ := e.do("POST", "/api/library/packages/"+pkg+"/transfers", `{"recipient":"  "}`); code != 400 {
+		t.Fatalf("blank recipient: %d", code)
+	}
+
+	req := httptest.NewRequest("GET", "/api/library/packages/"+pkg+"/zip", nil)
+	req.Header.Set("Cookie", "sid=x")
+	rr := httptest.NewRecorder()
+	e.mux.ServeHTTP(rr, req)
+	if rr.Code != 200 || rr.Header().Get("Content-Type") != "application/zip" || !strings.Contains(rr.Header().Get("Content-Disposition"), "Q1.zip") {
+		t.Fatalf("zip: %d %s %s", rr.Code, rr.Header(), rr.Body.String()[:min(200, rr.Body.Len())])
+	}
+	zr, err := zip.NewReader(bytes.NewReader(rr.Body.Bytes()), int64(rr.Body.Len()))
+	if err != nil || len(zr.File) != 2 {
+		t.Fatalf("zip parse: %v", err)
+	}
+	rc, _ := zr.File[0].Open()
+	content, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(content) != "pdf-content-b" || zr.File[0].Name != "Без категории/0001_"+b[:8]+"_b.pdf.pdf" {
+		t.Fatalf("zip content: %q %s", content, zr.File[0].Name)
+	}
+	if got := e.scalar(`SELECT status || '/' || (coalesce(archive_sha256,'') <> '')::text FROM document_packages WHERE id = $1`, pkg); got != "ready/true" {
+		t.Fatalf("after zip: %s", got)
+	}
+
+	c := e.seedDoc(e.firmA, "C late", "c.pdf", []byte("pdf-content-c"))
+	e.exec(`UPDATE document_records SET reporting_period = '2026-02-01', created_at = now() + interval '1 hour' WHERE id = $1`, c)
+	if m = e.json("GET", "/api/library/packages/"+pkg+"/late-documents", "", 200); m["count"].(float64) != 1 || m["items"].([]any)[0].(map[string]any)["title"] != "C late" {
+		t.Fatalf("late after backdated doc: %v", m)
+	}
+
+	_ = os.WriteFile(filepath.Join(e.ups, "a.pdf"), []byte("tampered-content"), 0o600)
+	req = httptest.NewRequest("GET", "/api/library/packages/"+pkg+"/zip", nil)
+	req.Header.Set("Cookie", "sid=x")
+	rr = httptest.NewRecorder()
+	e.mux.ServeHTTP(rr, req)
+	if rr.Code != 503 || !strings.Contains(rr.Body.String(), "Архив не сформирован") {
+		t.Fatalf("tampered zip: %d %s", rr.Code, rr.Body.String())
+	}
+	if got := e.scalar(`SELECT status FROM document_packages WHERE id = $1`, pkg); got != "error" {
+		t.Fatalf("package after tamper: %s", got)
+	}
+	if code, _ := e.do("POST", "/api/library/packages/"+pkg+"/transfers", `{"recipient":"Банк","note":" n "}`); code != 409 {
+		t.Fatalf("transfer not ready: %d", code)
+	}
+	_ = os.WriteFile(filepath.Join(e.ups, "a.pdf"), []byte("pdf-content-a"), 0o600)
+	if code, _ := e.do("GET", "/api/library/packages/"+pkg+"/zip", ""); code != 200 {
+		t.Fatalf("zip restored: %d", code)
+	}
+	m = e.json("POST", "/api/library/packages/"+pkg+"/transfers", `{"recipient":"Банк","note":" n "}`, 200)
+	if m["recipient"] != "Банк" || m["note"] != "n" || m["confirmed_at"] == nil {
+		t.Fatalf("transfer: %v", m)
+	}
+	if m = e.json("GET", "/api/library/packages", "", 200); m["items"].([]any)[0].(map[string]any)["transferred"] != true {
+		t.Fatalf("transferred flag: %v", m)
+	}
+	if m = e.json("GET", "/api/library/exports", "", 200); len(m["items"].([]any)) != 1 {
+		t.Fatalf("exports: %v", m)
+	}
+	e.guard.p = &auth.Principal{Role: "manager", TenantID: &e.tenant, FirmIDs: []int64{e.firmB}, UserID: &e.user, Perms: []string{"accounting"}}
+	if code, _ := e.do("GET", "/api/library/packages/"+pkg, ""); code != 404 {
+		t.Fatalf("foreign package: %d", code)
+	}
+	if code, _ := e.do("GET", "/api/library/packages/"+pkg+"/zip", ""); code != 404 {
+		t.Fatalf("foreign zip: %d", code)
 	}
 }

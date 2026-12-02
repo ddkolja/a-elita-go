@@ -86,9 +86,12 @@ CREATE TABLE kv (k text PRIMARY KEY, v text NOT NULL);
 CREATE TABLE document_audit_events (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, document_id uuid NOT NULL, actor_user_id bigint, action text NOT NULL DEFAULT '', detail jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE firms (id bigint PRIMARY KEY, tenant_id bigint NOT NULL, name text NOT NULL DEFAULT '');
 CREATE TABLE document_comments (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, document_id uuid NOT NULL, author_user_id bigint, body text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
-CREATE TABLE document_package_draft_items (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, draft_id uuid NOT NULL, document_id uuid NOT NULL, file_id uuid NOT NULL DEFAULT gen_random_uuid());
-CREATE TABLE document_package_drafts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id bigint NOT NULL, owner_user_id bigint, name text NOT NULL DEFAULT '');
-CREATE TABLE document_package_items (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, package_id uuid NOT NULL, document_id uuid NOT NULL, file_id uuid NOT NULL DEFAULT gen_random_uuid());
+CREATE TABLE document_package_draft_items (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, draft_id uuid NOT NULL, document_id uuid NOT NULL,
+	selected_at timestamptz NOT NULL DEFAULT now(), UNIQUE (draft_id, document_id));
+CREATE TABLE document_package_drafts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id bigint NOT NULL, owner_user_id bigint, name text NOT NULL DEFAULT '',
+	created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE document_package_items (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, package_id uuid NOT NULL, document_id uuid NOT NULL,
+	file_id uuid NOT NULL, file_sha256 text NOT NULL, archive_path text NOT NULL, ordinal integer NOT NULL, UNIQUE (package_id, ordinal), UNIQUE (package_id, document_id));
 CREATE TABLE document_package_transfers (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, package_id uuid NOT NULL, recipient text NOT NULL,
 	confirmed_by_user_id bigint NOT NULL, confirmed_at timestamptz NOT NULL DEFAULT now(), note text NOT NULL DEFAULT '',
 	CONSTRAINT document_package_transfers_recipient_check CHECK (length(btrim(recipient)) BETWEEN 1 AND 200));

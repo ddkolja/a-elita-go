@@ -81,6 +81,15 @@ func (d Deps) Routes(mux *http.ServeMux, mw Guard) {
 	mux.Handle("GET /api/library/exports", g(acct, d.exports))
 	mux.Handle("POST /api/library/documents/{document_id}/verify", g(acct, d.verify))
 	mux.Handle("DELETE /api/library/documents/{document_id}/facts/{field}", g(acct, d.deleteFact))
+	mux.Handle("POST /api/library/drafts", g(acct, d.createDraft))
+	mux.Handle("GET /api/library/drafts/{draft_id}", g(acct, d.getDraft))
+	mux.Handle("PUT /api/library/drafts/{draft_id}/items", g(acct, d.updateDraft))
+	mux.Handle("POST /api/library/packages", g(acct, d.createPackage))
+	mux.Handle("GET /api/library/packages", g(acct, d.listPackages))
+	mux.Handle("GET /api/library/packages/{package_id}", g(acct, d.packageDetail))
+	mux.Handle("GET /api/library/packages/{package_id}/late-documents", g(acct, d.lateDocuments))
+	mux.Handle("GET /api/library/packages/{package_id}/zip", mw.Require(http.HandlerFunc(d.downloadPackage)))
+	mux.Handle("POST /api/library/packages/{package_id}/transfers", g(acct, d.confirmTransfer))
 	mux.Handle("GET /library/source/{source_type}/{source_id}", g(acct, d.sourceDocument))
 }
 
