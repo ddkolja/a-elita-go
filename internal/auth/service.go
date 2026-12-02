@@ -10,17 +10,121 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// Principal — кто вошёл: минимум, нужный middleware и доменам.
+// Service — домен входа. Хранилище и нотификатор — интерфейсы (референс translator).
+type Service struct {
+	store   Store
+	notify  Notifier
+	opts    Options
+	allowed map[int64]bool
+	now     func() time.Time
+}
+
+// Principal — кто вошёл: профиль current_user (admin.py:900 _build_user / _owner_of_tenant).
+// Пермишены и фирмы нужны доменам (библиотека: access/scope_firms/require_perm).
 type Principal struct {
 	TgID       int64
 	UserID     *int64 // nil — владелец без строки в users
 	Role       string
 	Name       string
 	SuperAdmin bool
+	TenantID   *int64
+	FirmIDs    []int64  // пусто — фирмы недоступны (scope_firms: None больше не «все»)
+	Perms      []string // «section» или «section:own»; владелец — все PERM_SECTIONS
+}
+
+// PermSections — admin.py:862 PERM_SECTIONS.
+var PermSections = []string{"deals", "trades", "clients", "companies", "stock", "quick", "accounts", "faq", "codes", "accounting", "tasks", "tasks_all", "plan", "meetings", "contacts", "trips", "ledger", "howto"}
+
+// PermLevel — admin.py:985: all / own / none.
+func (p *Principal) PermLevel(section string) string {
+	if p.Role == "owner" {
+		return "all"
+	}
+	for _, perm := range p.Perms {
+		if base, lvl, _ := strings.Cut(perm, ":"); base == section {
+			if lvl == "" {
+				return "all"
+			}
+			return lvl
+		}
+	}
+	return "none"
+}
+
+// HasPerm — require_perm(*sections): открыт хотя бы один раздел.
+func (p *Principal) HasPerm(sections ...string) bool {
+	for _, sec := range sections {
+		if p.PermLevel(sec) != "none" {
+			return true
+		}
+	}
+	return false
+}
+
+// parseFirmIDs — admin.py:868 _parse_firm_ids.
+func parseFirmIDs(raw string) []int64 {
+	var out []int64
+	for _, x := range strings.Split(raw, ",") {
+		x = strings.TrimSpace(x)
+		if n, err := strconv.ParseInt(x, 10, 64); err == nil && x != "" && !strings.ContainsAny(x, "+-") {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// parsePerms — admin.py:871 _parse_perms: только известные разделы, с уровнем.
+func parsePerms(raw string) []string {
+	var out []string
+	for _, p := range strings.Split(raw, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		base, _, _ := strings.Cut(p, ":")
+		if slices.Contains(PermSections, base) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// buildProfile — _build_user: фирмы по роли, пермишены по роли.
+func (s *Service) buildProfile(ctx context.Context, p *Principal, u *User) (*Principal, error) {
+	p.TenantID = u.TenantID
+	if u.Role == "owner" {
+		p.FirmIDs = nil
+		if u.TenantID != nil {
+			f, err := s.store.TenantFirmIDs(ctx, *u.TenantID)
+			if err != nil {
+				return nil, err
+			}
+			p.FirmIDs = f
+		}
+		p.Perms = append([]string(nil), PermSections...)
+		return p, nil
+	}
+	p.FirmIDs = parseFirmIDs(u.FirmIDs)
+	p.Perms = parsePerms(u.Perms)
+	return p, nil
+}
+
+// ownerProfile — _owner_of_tenant: все фирмы тенанта, все разделы.
+func (s *Service) ownerProfile(ctx context.Context, p *Principal, t *Tenant) (*Principal, error) {
+	p.TenantID = &t.ID
+	p.Perms = append([]string(nil), PermSections...)
+	f, err := s.store.TenantFirmIDs(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	p.FirmIDs = f
+	return p, nil
 }
 
 // Notifier — уведомление владельцев о входе сотрудника (admin.py:1261 _notify_login).
@@ -34,15 +138,6 @@ type Options struct {
 	BotToken          string
 	AllowedTgIDs      []int64
 	AdminPasswordHash string
-}
-
-// Service — домен входа. Хранилище и нотификатор — интерфейсы (референс translator).
-type Service struct {
-	store   Store
-	notify  Notifier
-	opts    Options
-	allowed map[int64]bool
-	now     func() time.Time
 }
 
 // New собирает сервис.
@@ -231,17 +326,17 @@ func (s *Service) principalOf(ctx context.Context, uid int64) (*Principal, error
 		return nil, err
 	}
 	if u != nil && u.Enabled {
-		return &Principal{TgID: uid, UserID: &u.ID, Role: u.Role, Name: u.Name, SuperAdmin: s.allowed[uid]}, nil
+		return s.buildProfile(ctx, &Principal{TgID: uid, UserID: &u.ID, Role: u.Role, Name: u.Name, SuperAdmin: s.allowed[uid]}, u)
 	}
 	t, err := s.tenantByOwner(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
 	if t != nil {
-		return &Principal{TgID: uid, Role: "owner", Name: "Владелец", SuperAdmin: s.allowed[uid]}, nil
+		return s.ownerProfile(ctx, &Principal{TgID: uid, Role: "owner", Name: "Владелец", SuperAdmin: s.allowed[uid]}, t)
 	}
 	if s.allowed[uid] {
-		return &Principal{TgID: uid, Role: "owner", Name: "Владелец", SuperAdmin: true}, nil
+		return &Principal{TgID: uid, Role: "owner", Name: "Владелец", SuperAdmin: true, Perms: append([]string(nil), PermSections...)}, nil
 	}
 	return nil, ErrUnauthorized
 }

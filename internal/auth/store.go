@@ -19,6 +19,8 @@ type Store interface {
 	UserAdd(ctx context.Context, u *User) (int64, error)
 	// TenantByOwner — db.tenant_by_owner.
 	TenantByOwner(ctx context.Context, tgID int64) (*Tenant, error)
+	// TenantFirmIDs — db.tenant_firm_ids: фирмы тенанта.
+	TenantFirmIDs(ctx context.Context, tenantID int64) ([]int64, error)
 	// TenantFirst — db.tenant_all()[0].
 	TenantFirst(ctx context.Context) (*Tenant, error)
 	// UserOwners — db.user_owners: владельцы тенанта (для уведомления о входе).

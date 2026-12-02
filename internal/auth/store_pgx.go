@@ -81,6 +81,24 @@ func (s *PgStore) TenantByOwner(ctx context.Context, tg int64) (*Tenant, error) 
 	return &t, nil
 }
 
+// TenantFirmIDs — db.tenant_firm_ids.
+func (s *PgStore) TenantFirmIDs(ctx context.Context, tenantID int64) ([]int64, error) {
+	rows, err := s.db.Query(ctx, `SELECT id FROM firms WHERE tenant_id = $1`, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("auth: tenant firms: %w", err)
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("auth: tenant firms: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // TenantFirst — db.tenant_all()[0].
 func (s *PgStore) TenantFirst(ctx context.Context) (*Tenant, error) {
 	var t Tenant

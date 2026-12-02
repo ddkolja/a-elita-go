@@ -76,6 +76,9 @@ func (s *StubStore) UserAdd(_ context.Context, u *User) (int64, error) {
 // TenantByOwner — см. Store (в стабе тенантов нет).
 func (s *StubStore) TenantByOwner(context.Context, int64) (*Tenant, error) { return nil, ErrNotFound }
 
+// TenantFirmIDs — см. Store (в стабе фирм нет).
+func (s *StubStore) TenantFirmIDs(context.Context, int64) ([]int64, error) { return nil, nil }
+
 // TenantFirst — см. Store.
 func (s *StubStore) TenantFirst(context.Context) (*Tenant, error) { return &Tenant{ID: 1}, nil }
 

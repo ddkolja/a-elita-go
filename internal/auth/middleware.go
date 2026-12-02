@@ -17,6 +17,11 @@ func FromContext(ctx context.Context) (*Principal, bool) {
 	return p, ok
 }
 
+// ContextWithPrincipal — принципал в контексте без сессии (тесты доменов, служебные вызовы).
+func ContextWithPrincipal(ctx context.Context, p *Principal) context.Context {
+	return withPrincipal(ctx, p)
+}
+
 // withPrincipal — для тестов и обработчиков, получающих принципала иным путём.
 func withPrincipal(ctx context.Context, p *Principal) context.Context {
 	return context.WithValue(ctx, ctxKey{}, p)
