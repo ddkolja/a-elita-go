@@ -1,0 +1,54 @@
+# Ручной откат прода на предыдущий релиз (симлинк current → предыдущий каталог releases/).
+# Схема БД не откатывается: миграции обязаны быть обратно совместимыми (D14).
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Короткий SHA релиза для отката (12 символов); пусто — предыдущий перед current'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a-elita-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - name: SSH и откат
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_UNITS: ${{ vars.DEPLOY_UNITS || 'a-elita-go a-elita-worker' }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '8139' }}
+          TARGET: ${{ inputs.sha }}
+        run: |
+          set -eu
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy; chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" \
+            "TARGET='$TARGET' UNITS='$DEPLOY_UNITS' PORT='$DEPLOY_PORT' bash -s" <<'EOF'
+          set -eu
+          APP=/home/ubuntu/crm-go
+          CUR=$(readlink "$APP/current" || true)
+          if [ -z "$TARGET" ]; then
+            TARGET=$(ls -1t "$APP/releases" | grep -v "^$(basename "$CUR")$" | head -n1)
+          fi
+          [ -d "$APP/releases/$TARGET" ] || { echo "release $TARGET not found"; exit 1; }
+          ln -sfn "$APP/releases/$TARGET" "$APP/current"
+          echo "$TARGET" > "$APP/DEPLOYED_COMMIT"
+          for u in $UNITS; do sudo systemctl restart "$u"; done
+          sleep 2
+          curl -fsS "127.0.0.1:$PORT/ready" >/dev/null && echo "rolled back to $TARGET" || { echo "health failed after rollback"; exit 1; }
+          EOF

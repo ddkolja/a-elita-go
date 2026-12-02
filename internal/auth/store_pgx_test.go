@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
-	"github.com/a-elita/a-elita-go/internal/dbtest"
-	"github.com/a-elita/a-elita-go/migrations"
+	"github.com/ddkolja/a-elita-go/internal/dbtest"
+	"github.com/ddkolja/a-elita-go/migrations"
 )
 
 // legacyDDL — минимум легаси-таблиц с теми же колонками (schema-prod_53bdf7e.sql:

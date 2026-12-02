@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-elita/a-elita-go/internal/httpx"
+	"github.com/ddkolja/a-elita-go/internal/httpx"
 )
 
 type ctxKey struct{}

@@ -9,10 +9,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/a-elita/a-elita-go/internal/auth"
-	"github.com/a-elita/a-elita-go/internal/config"
-	"github.com/a-elita/a-elita-go/internal/httpx"
-	"github.com/a-elita/a-elita-go/internal/legacyproxy"
+	"github.com/ddkolja/a-elita-go/internal/auth"
+	"github.com/ddkolja/a-elita-go/internal/config"
+	"github.com/ddkolja/a-elita-go/internal/httpx"
+	"github.com/ddkolja/a-elita-go/internal/legacyproxy"
 )
 
 // Deps — внешние зависимости обработчиков. В тестах Store и Pool могут быть nil

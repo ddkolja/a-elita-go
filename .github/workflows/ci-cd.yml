@@ -1,0 +1,202 @@
+# CI/CD: GitHub Actions → VPS. Единственный способ выкладки (указание владельца 02.12.2026):
+# ручные release-скрипты и ci-deploy.sh не актуальны — все шаги деплоя живут здесь.
+#
+# push в main / PR:  lint → test (PG19 + poppler/tesseract) → build (linux/amd64, артефакт).
+# push в main:       deploy — только если variable DEPLOY_ENABLED=true (Settings → Variables);
+#                    по SSH: releases/<sha> → бэкап БД → юниты → current → migrate (если
+#                    DEPLOY_MIGRATE=true) → restart → /ready на 127.0.0.1:8139 → при провале откат.
+# Откат вручную:     rollback.yml (workflow_dispatch). Схема БД не откатывается — миграции
+#                    обязаны быть обратно совместимыми (D14).
+name: ci-cd
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a-elita-production-deploy
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: '1.27.4'
+  APP_DIR: /home/ubuntu/crm-go
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - run: go vet ./...
+      - run: go tool staticcheck ./...
+      - run: go tool golangci-lint run ./...
+      - run: go tool govulncheck ./...
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: crm_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/crm_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      # extract: pdftotext/pdfinfo/pdftoppm (poppler) + tesseract rus+eng (как на проде)
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng
+      - run: go test -race ./...
+      - run: go run ./cmd/migrate up
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+      - run: go test -race -tags integration ./...
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build linux/amd64
+        run: |
+          set -eu
+          SHA=${GITHUB_SHA::12}
+          mkdir -p dist/bin
+          for c in server worker migrate; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/bin/a-elita-$c ./cmd/$c
+          done
+          cp -r config.yaml migrations web deploy dist/
+          echo "$GITHUB_SHA" > dist/VERSION
+          (cd dist && find . -type f ! -name MANIFEST.sha256 -exec sha256sum {} \; | sort -k2 > MANIFEST.sha256)
+          tar -C dist -czf a-elita-go-$SHA.tar.gz .
+          sha256sum a-elita-go-$SHA.tar.gz > a-elita-go-$SHA.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a-elita-go-${{ github.sha }}
+          path: |
+            a-elita-go-*.tar.gz
+            a-elita-go-*.tar.gz.sha256
+          retention-days: 30
+
+  deploy:
+    needs: [lint, test, build]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: a-elita-production-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: a-elita-go-${{ github.sha }}
+      - name: Deploy over SSH (release → backup → migrate → restart → ready → rollback)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_UNITS: ${{ vars.DEPLOY_UNITS || 'a-elita-go a-elita-worker' }}
+          DEPLOY_MIGRATE: ${{ vars.DEPLOY_MIGRATE || 'false' }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '8139' }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          SHORT=${SHA::12}
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_deploy; chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          SSH="ssh -i $HOME/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes $DEPLOY_USER@$DEPLOY_HOST"
+          sha256sum -c a-elita-go-$SHORT.tar.gz.sha256
+          cat > deploy-remote.sh <<'EOF'
+          set -eu
+          SHA="$1"; SHORT="$2"; UNITS="$3"; MIGRATE="$4"; PORT="$5"
+          APP=/home/ubuntu/crm-go
+          REL=$APP/releases/$SHORT
+          mkdir -p "$APP/releases" "$APP/shared" "$APP/backups"
+          rm -rf "$REL"; mkdir -p "$REL"
+          tar -xzf - -C "$REL"
+          (cd "$REL" && sha256sum -c MANIFEST.sha256 >/dev/null) || { echo "MANIFEST mismatch"; exit 1; }
+          PREV=$(readlink "$APP/current" || true)
+          # юниты — только если изменились
+          for u in $UNITS; do
+            if ! cmp -s "$REL/deploy/$u.service" "/etc/systemd/system/$u.service" 2>/dev/null; then
+              sudo install -m 644 "$REL/deploy/$u.service" "/etc/systemd/system/$u.service"
+              sudo systemctl daemon-reload
+            fi
+            sudo systemctl enable "$u" >/dev/null 2>&1 || true
+          done
+          # бэкап перед переключением (прод-правило: бэкап → health → переключение)
+          PGDUMP=$(ls /usr/lib/postgresql/19/bin/pg_dump 2>/dev/null || command -v pg_dump)
+          "$PGDUMP" -p 5433 crm | gzip > "$APP/backups/crm-$SHORT-$(date +%Y%m%dT%H%M%S).sql.gz"
+          ls -1t "$APP/backups" | tail -n +31 | while read -r old; do rm -f "$APP/backups/$old"; done
+          ln -sfn "$REL" "$APP/current.new" && mv -T "$APP/current.new" "$APP/current"
+          echo "$SHA" > "$APP/DEPLOYED_COMMIT"
+          if [ "$MIGRATE" = "true" ]; then
+            (cd "$APP/current" && set -a && . /home/ubuntu/crm/.env && set +a && ./bin/a-elita-migrate up)
+          fi
+          for u in $UNITS; do sudo systemctl restart "$u"; done
+          sleep 2
+          if curl -fsS "127.0.0.1:$PORT/ready" >/dev/null; then
+            echo "released $SHA"; exit 0
+          fi
+          echo "health failed on $PORT — rolling back to ${PREV:-none}"
+          if [ -n "$PREV" ]; then
+            ln -sfn "$PREV" "$APP/current"
+            for u in $UNITS; do sudo systemctl restart "$u"; done
+          fi
+          exit 1
+          EOF
+          chmod +x deploy-remote.sh
+          # скрипт и архив одним потоком: скрипт читает архив из stdin
+          { cat deploy-remote.sh; } | $SSH "cat > /tmp/a-elita-deploy-$SHORT.sh"
+          cat a-elita-go-$SHORT.tar.gz | $SSH "bash /tmp/a-elita-deploy-$SHORT.sh '$SHA' '$SHORT' '$DEPLOY_UNITS' '$DEPLOY_MIGRATE' '$DEPLOY_PORT'; rc=\$?; rm -f /tmp/a-elita-deploy-$SHORT.sh; exit \$rc"
+      - name: Health (снаружи)
+        run: curl -fsS "https://a-elita.dieza.net/ready" || true
+
+  notify:
+    needs: [lint, test, build, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Telegram
+        if: env.TELEGRAM_BOT_TOKEN != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -eu
+          D="${{ needs.deploy.result }}"; T="${{ needs.test.result }}"; L="${{ needs.lint.result }}"; B="${{ needs.build.result }}"
+          if [ "$L" = success ] && [ "$T" = success ] && [ "$B" = success ]; then
+            case "$D" in
+              success) MSG="✅ a-elita-go $GITHUB_SHA выложена на прод" ;;
+              skipped) MSG="✅ a-elita-go $GITHUB_SHA: CI зелёный (деплой выключен)" ;;
+              *) MSG="❌ a-elita-go $GITHUB_SHA: CI зелёный, выкладка провалена ($D) — откат" ;;
+            esac
+          else
+            MSG="❌ a-elita-go $GITHUB_SHA: CI красный (lint=$L test=$T build=$B) — не выложено"
+          fi
+          curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            -d chat_id="$TELEGRAM_CHAT_ID" --data-urlencode "text=$MSG"$'\n'"https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >/dev/null

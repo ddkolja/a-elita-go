@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/a-elita/a-elita-go/web"
+	"github.com/ddkolja/a-elita-go/web"
 )
 
 // Handlers — HTTP-слой входа: admin.py:1291-1401 (login, auth/telegram, logout).

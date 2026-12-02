@@ -11,7 +11,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/a-elita/a-elita-go/migrations"
+	"github.com/ddkolja/a-elita-go/migrations"
 	_ "github.com/jackc/pgx/v5/stdlib" // драйвер "pgx" для database/sql
 	"github.com/pressly/goose/v3"
 )

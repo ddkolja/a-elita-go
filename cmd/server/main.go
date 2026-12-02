@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/a-elita/a-elita-go/internal/app"
-	"github.com/a-elita/a-elita-go/internal/auth"
-	"github.com/a-elita/a-elita-go/internal/config"
-	"github.com/a-elita/a-elita-go/internal/db"
+	"github.com/ddkolja/a-elita-go/internal/app"
+	"github.com/ddkolja/a-elita-go/internal/auth"
+	"github.com/ddkolja/a-elita-go/internal/config"
+	"github.com/ddkolja/a-elita-go/internal/db"
 )
 
 func main() {

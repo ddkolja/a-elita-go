@@ -9,7 +9,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/a-elita/a-elita-go/internal/auth"
+	"github.com/ddkolja/a-elita-go/internal/auth"
 	"golang.org/x/term"
 )
 

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a-elita/a-elita-go/internal/auth"
-	"github.com/a-elita/a-elita-go/internal/config"
+	"github.com/ddkolja/a-elita-go/internal/auth"
+	"github.com/ddkolja/a-elita-go/internal/config"
 )
 
 func TestHandlerReadyWithoutDBIs503(t *testing.T) {

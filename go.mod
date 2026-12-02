@@ -1,4 +1,4 @@
-module github.com/a-elita/a-elita-go
+module github.com/ddkolja/a-elita-go
 
 go 1.27.4
 

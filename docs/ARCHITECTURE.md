@@ -23,7 +23,7 @@ internal/rules    Ф4: правила извлечения 1:1 из recognition/
                    LineItems (таблица позиций по pdftotext -layout, только двигатель «text»);
                    golden-тест: testdata/golden/*.json (gitignored, `python3 scripts/export_golden.py`)
 web/              HTML из легаси (scripts/extract_pages.py, дословно)
-deploy/           systemd-юниты, release.sh
+deploy/           systemd-юниты (ставятся GitHub Actions); выкладка — только CI/CD, docs/CICD.md
 ```
 
 ## Правила
