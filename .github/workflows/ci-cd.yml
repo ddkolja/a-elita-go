@@ -64,11 +64,9 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
       # extract: pdftotext/pdfinfo/pdftoppm (poppler) + tesseract rus+eng (как на проде)
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng
+      # Интеграционные тесты и миграции — на сервере sniper в crm_test поверх реальной схемы
+      # (AGENTS.md); здесь миграции на пустой базе не запускаются (00002 ссылается на прод-схему).
       - run: go test -race ./...
-      - run: go run ./cmd/migrate up
-        env:
-          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-      - run: go test -race -tags integration ./...
 
   build:
     runs-on: ubuntu-latest
