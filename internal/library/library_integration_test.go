@@ -60,12 +60,14 @@ func setup(t *testing.T) *env {
 		UserID: &e.user, Perms: append([]string(nil), auth.PermSections...)}}
 	e.mux = http.NewServeMux()
 	e.d.Routes(e.mux, e.guard)
+	e.d.Pages(e.mux, e.guard)
 	uploads := t.TempDir()
 	e.ups = uploads
 	e.d.Uploads = uploads
 	// пересобираем mux уже с uploads (Routes читает Deps по значению)
 	e.mux = http.NewServeMux()
 	e.d.Routes(e.mux, e.guard)
+	e.d.Pages(e.mux, e.guard)
 	if _, err := pool.Exec(ctx, `INSERT INTO users(id,tenant_id,tg_id,name,role) VALUES ($1,$2,777,'Иван','manager')`, e.user, e.tenant); err != nil {
 		t.Fatal(err)
 	}
@@ -697,5 +699,44 @@ func TestLibrary_PackagesDraftsZip(t *testing.T) {
 	}
 	if code, _ := e.do("GET", "/api/library/packages/"+pkg+"/zip", ""); code != 404 {
 		t.Fatalf("foreign zip: %d", code)
+	}
+}
+
+func TestLibrary_Pages(t *testing.T) {
+	e := setup(t)
+	a := e.seedDoc(e.firmA, "A", "a.pdf", []byte("a"))
+	code, body := e.do("GET", "/documents", "")
+	if code != 200 || !strings.Contains(string(body), `type="checkbox"`) || !strings.Contains(string(body), `id="selectionCount"`) {
+		t.Fatalf("GET /documents: %d %.200s", code, body)
+	}
+	if code, body = e.do("GET", "/documents/app.js", ""); code != 200 || !strings.Contains(string(body), "/api/library/documents") {
+		t.Fatalf("app.js: %d", code)
+	}
+	if code, _ = e.do("GET", "/library", ""); code != 200 {
+		t.Fatalf("GET /library: %d", code)
+	}
+	for _, rec := range []string{"abc", "package-abc", "00000000-0000-0000-0000-000000000000", "package-00000000-0000-0000-0000-000000000000"} {
+		if code, body = e.do("GET", "/library/"+rec, ""); code != 404 || !strings.Contains(string(body), "Карточка не найдена") {
+			t.Fatalf("GET /library/%s: %d %s", rec, code, body)
+		}
+	}
+	if code, _ = e.do("GET", "/library/"+a, ""); code != 200 {
+		t.Fatalf("GET /library/{doc}: %d", code)
+	}
+	e.exec(`INSERT INTO document_packages(id,tenant_id,firm_id,name,period_start,period_end,created_by_user_id) VALUES ('22222222-2222-2222-2222-222222222222',$1,$2,'P','2026-01-01','2026-01-31',7)`, e.tenant, e.firmA)
+	if code, _ = e.do("GET", "/library/package-22222222-2222-2222-2222-222222222222", ""); code != 200 {
+		t.Fatalf("GET /library/package-{id}: %d", code)
+	}
+	e.guard.p = &auth.Principal{Role: "manager", TenantID: &e.tenant, FirmIDs: []int64{e.firmB}, UserID: &e.user, Perms: []string{"accounting"}}
+	if code, _ = e.do("GET", "/library/"+a, ""); code != 404 {
+		t.Fatalf("foreign doc page: %d", code)
+	}
+	e.guard.p = &auth.Principal{Role: "manager", TenantID: &e.tenant, FirmIDs: []int64{e.firmA}, UserID: &e.user, Perms: []string{"deals"}}
+	if code, body = e.do("GET", "/documents", ""); code != 403 || !strings.Contains(string(body), "Раздел недоступен") {
+		t.Fatalf("no accounting perm: %d %s", code, body)
+	}
+	e.guard.p = nil
+	if code, _ = e.do("GET", "/documents", ""); code != 401 {
+		t.Fatalf("anon page: %d", code)
 	}
 }

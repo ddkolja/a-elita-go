@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Документы · A-Elita</title>
+<style>
+:root{font:15px/1.45 system-ui,-apple-system,sans-serif;color:#192a32;background:#f2f5f4}
+*{box-sizing:border-box}body{margin:0}main{max-width:1380px;margin:auto;padding:22px}
+header{background:#123d3a;color:white;padding:15px 22px}header .wrap{max-width:1336px;margin:auto;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header a{color:#d9f2eb}h1{font-size:24px;margin:0 auto 0 0}h2{font-size:20px;margin:0 0 14px}h3{font-size:16px;margin:0 0 9px}
+a{color:#087267}button,.button{border:0;border-radius:8px;padding:9px 13px;background:#087267;color:white;cursor:pointer;font:inherit;text-decoration:none;display:inline-block}
+button.secondary,.button.secondary{background:#e6efed;color:#14544d}button:disabled{opacity:.5;cursor:not-allowed}
+input,select,textarea{border:1px solid #c4d3ce;border-radius:7px;padding:8px 9px;background:white;color:#192a32;font:inherit;max-width:100%}
+input[type=checkbox]{width:17px;height:17px;vertical-align:middle}input[type=search]{min-width:220px}select[multiple]{min-width:180px;min-height:95px}textarea{width:100%;min-height:70px}
+.card{background:white;border:1px solid #dce7e3;border-radius:12px;padding:18px;margin:0 0 16px;box-shadow:0 1px 3px #143b2910}
+.row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}.row>*{flex-shrink:0}.grow{flex:1}.field{display:flex;flex-direction:column;gap:4px}
+.muted{color:#60736f;font-size:13px}.error{color:#a13737}.good{color:#147353}.pill{background:#e6efed;border-radius:30px;padding:3px 8px;font-size:12px;display:inline-block;margin:2px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;border-bottom:1px solid #e5eeea;padding:10px 7px;vertical-align:top}th{font-size:12px;color:#566f68}td:first-child{width:38px}
+.scroll{overflow:auto}.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px;align-items:start}.months{position:sticky;top:12px}.months h4{margin:12px 0 4px;font-size:13px;color:#566f68}.mrow{display:flex;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:8px;cursor:pointer}.mrow:hover,.mrow.active{background:#e6efed}.mrow b{font-weight:600}.mrow span{font-size:12px;color:#60736f}.mrow span.warn{color:#a13737;font-weight:600}.grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.notice{padding:10px;border-radius:8px;background:#fff5dd;margin:10px 0}.hidden{display:none!important}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
+.tile{background:white;border:1px solid #dce7e3;border-radius:10px;padding:10px;text-align:center;cursor:pointer}
+.tile b{display:block;font-size:24px}.tile span{font-size:12px;color:#566f68}
+.tile.warn b{color:#a13737}
+#previewModal{position:fixed;inset:0;background:#000c;z-index:50;display:flex;align-items:center;justify-content:center;padding:20px}
+#previewModal iframe,#previewModal img{max-width:92vw;max-height:90vh;background:white;border-radius:8px;border:0}
+.preview-box{margin-top:12px}.preview-box iframe{width:100%;height:520px;border:1px solid #dce7e3;border-radius:8px;background:white}
+.preview-box img{max-width:100%;max-height:520px;border:1px solid #dce7e3;border-radius:8px}
+@media(max-width:900px){.grid,.two,.layout{grid-template-columns:1fr}main{padding:12px}.card{padding:13px}}
+</style></head><body>
+<header><div class="wrap"><a href="/dash">← CRM</a><h1>Документы</h1><a href="/workdiary">Дневник работы</a></div></header>
+<main><div id="error" class="error hidden card"></div>
+<div id="listView">
+ <div class="layout"><aside class="card months"><h3>Месяцы</h3><div id="months"><p class="muted">Загрузка…</p></div></aside><div>
+ <div class="card"><h2>Документы</h2><div class="row">
+  <label class="field">Поиск<input type="search" id="q" placeholder="Название или описание"></label>
+  <label class="field">Месяц<input type="month" id="month"></label>
+  <label class="field">С даты<input type="date" id="start"></label><label class="field">По дату<input type="date" id="end"></label>
+  <label class="field">Дата<select id="dateField"><option value="reporting_period">Отчётный период</option><option value="received_at">Поступление</option><option value="document_date">Дата документа</option></select></label>
+  <label class="field">Категория<select id="categoryFilter"><option value="">Все</option></select></label>
+  <label class="field">Тег<select id="tagFilter"><option value="">Все</option></select></label>
+  <label class="field">Назначение<select id="purposeFilter"><option value="">Все</option></select></label>
+  <label class="field">Состояние<select id="statusFilter"><option value="">Все</option><option value="unprocessed">Не обработаны</option><option value="processing">В работе</option><option value="ready">Готовы</option><option value="error">Ошибка</option></select></label>
+  <label class="field">Проверка<select id="reviewFilter"><option value="">Все</option><option value="1">Требуют проверки</option></select></label>
+  <button id="applyFilters">Показать</button><button class="secondary" id="clearFilters">Сбросить</button>
+ </div></div>
+ <div class="card hidden" id="recognitionCard"><h3>Распознавание — локальный OCR и правила, без ИИ</h3><div class="tiles" id="recognitionTiles"></div></div>
+ <div class="card" id="docflowCard"><h3>Контроль документооборота</h3><div class="tiles" id="docflowTiles"></div>
+  <div class="scroll"><table><thead><tr><th>Месяц</th><th>Файлов поступило</th><th>Не классифицировано</th><th></th></tr></thead><tbody id="docflowMonths"></tbody></table></div>
+ </div>
+ <div class="grid"><div>
+  <div class="card"><div class="row"><h3 class="grow">Найдено: <span id="total">0</span></h3><span class="muted" id="selectionCount">Выбрано: 0</span></div>
+   <div class="scroll"><table><thead><tr><th><input type="checkbox" id="selectAll" title="Выбрать все на странице"></th><th>Документ</th><th>Даты</th><th>Состояние</th><th>Пакеты</th></tr></thead><tbody id="documentRows"></tbody></table></div>
+   <div class="row" style="margin-top:12px"><button class="secondary" id="prevPage">← Назад</button><span id="pageInfo"></span><button class="secondary" id="nextPage">Далее →</button></div>
+  </div>
+  <div class="card"><h3>История пакетов</h3><div id="packages"></div></div>
+  <div class="card"><h3>История передач</h3><div id="exports"></div></div>
+ </div><aside>
+  <div class="card"><h3>Выбранные документы</h3><p class="muted">Выбор хранится на сервере и сохраняется при смене страницы.</p><p id="selectedSummary">0 документов</p>
+   <button class="secondary" id="clearSelection">Очистить выбор</button></div>
+  <div class="card"><h3>Массовая классификация</h3>
+   <label class="field">Категория<select id="bulkCategory"><option value="">Не менять</option></select></label>
+   <label class="field">Тег<select id="bulkTag"><option value="">Не менять</option></select></label>
+   <label class="field">Назначение<select id="bulkPurpose"><option value="">Не менять</option></select></label>
+   <button id="bulkApply" style="margin-top:10px">Добавить выбранным</button>
+  </div>
+  <div class="card"><h3>Справочники</h3>
+   <label class="field">Вид<select id="taxKind"><option value="categories">Категории</option><option value="tags">Теги</option><option value="purposes">Назначения</option></select></label>
+   <label class="field">Существующие<select id="taxExisting"></select></label>
+   <label class="field">Название<input id="taxName" placeholder="Новая категория или новое имя"></label>
+   <div class="row" style="margin-top:10px"><button id="taxAdd">Добавить</button><button class="secondary" id="taxRename">Переименовать</button><button class="secondary" id="taxToggle">Скрыть/вернуть</button></div>
+  </div>
+  <div class="card"><h3>Новый пакет</h3>
+   <label class="field">Название<input id="packageName" placeholder="Бухгалтеру · ноябрь 2026"></label>
+   <label class="field">Начало периода<input type="date" id="packageStart"></label>
+   <label class="field">Конец периода<input type="date" id="packageEnd"></label>
+   <label class="field">Назначение<select id="packagePurpose"><option value="">Не указано</option></select></label>
+   <label><input type="checkbox" id="groupFolders"> Папки по категориям</label>
+   <button id="createPackage" style="margin-top:10px">Сформировать пакет</button>
+  </div>
+ </aside></div>
+ </div></div>
+</div>
+<div id="detailView" class="hidden"><p><a id="backLink" data-nav>← К документам</a></p><div id="detailBody"></div></div>
+</main>
+<script src="/documents/app.js"></script></body></html>
