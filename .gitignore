@@ -2,3 +2,6 @@
 /.env
 *.test
 coverage.out
+
+# Реальные документы (Q3 не решён) — только локально
+testdata/golden/
