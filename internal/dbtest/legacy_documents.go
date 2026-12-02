@@ -58,7 +58,14 @@ CREATE TABLE document_jobs (
     tenant_id bigint NOT NULL,
     document_id uuid NOT NULL,
     kind text NOT NULL,
-    status text NOT NULL DEFAULT 'queued'
+    status text DEFAULT 'queued' NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    last_error text DEFAULT '' NOT NULL,
+    created_at timestamptz DEFAULT now() NOT NULL,
+    started_at timestamptz,
+    finished_at timestamptz,
+    CONSTRAINT document_jobs_status_check CHECK (status IN ('queued','running','done','failed','skipped')),
+    UNIQUE (tenant_id, document_id, kind)
 );
 CREATE TABLE stored_files (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -67,7 +74,7 @@ CREATE TABLE stored_files (
     original_name text NOT NULL DEFAULT '',
     mime_type text NOT NULL DEFAULT '',
     sha256 text NOT NULL DEFAULT '',
-    size_bytes bigint NOT NULL DEFAULT 0,
+    byte_size bigint NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE kv (k text PRIMARY KEY, v text NOT NULL);

@@ -4,6 +4,7 @@
 `../.hermes/plans/2026-12-01_193857-a-elita-go-migration.md`, аудиты — `../go-migration/INDEX.md`.
 Референс стиля — github.com/MasterErik/translator.
 
+- `internal/documents/jobs/` (фаза 4.8, порт queue.py 1:1): `Queue.Ensure/EnsureDocument` (job только без extraction для текущего sha256), `Claim` (транзакция + `FOR UPDATE SKIP LOCKED`, stale running >10 мин → queued, свежие первыми), `Complete/Fail` (≤3 попыток → failed + документ error), `Progress`, `Requeue` (reanalyze), `Cancel`; `Worker.Run` (N воркеров, Ensure каждые 300 с, poll 3 с) поверх `Processor` (pipeline 4.9).
 - `migrations/00003_documents_v2.sql` (фаза 4.6): статусы D9 (`pending/processing/done/needs_review/error`, data-migration из `unprocessed/ready`+`needs_review`), `operation_date`/`verified_at`, `document_line_items` (D16, FK → document_records CASCADE), FTS `search_vector` + pg_trgm GIN, FK-индексы DB-6, `kv.rules_version`. Down возвращает старые статусы.
 
 ## Раскладка
