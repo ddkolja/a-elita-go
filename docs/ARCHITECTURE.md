@@ -19,6 +19,9 @@ internal/httpx    Chain, Recover, RequestID, Logging, JSON-ошибки
 internal/legacyproxy  httputil.ReverseProxy → Python, 502 JSON если тот лежит
 internal/auth     вход: Telegram Widget, PBKDF2, серверные сессии, middleware, кука-мост
 internal/app      сборка mux: Go-маршруты, потом "/" → прокси
+internal/rules    Ф4: правила извлечения 1:1 из recognition/rules.py + periods.py (regexp2 — Python-lookaround),
+                   LineItems (таблица позиций по pdftotext -layout, только двигатель «text»);
+                   golden-тест: testdata/golden/*.json (gitignored, `python3 scripts/export_golden.py`)
 web/              HTML из легаси (scripts/extract_pages.py, дословно)
 deploy/           systemd-юниты, release.sh
 ```
