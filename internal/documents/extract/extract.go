@@ -68,7 +68,7 @@ var imageSuffixes = map[string]bool{
 
 // Extract — extractors.extract(): ошибок наружу не бросает только Python; здесь ошибка — возврат,
 // а Result всегда с заполненным Engine (pipeline пишет её в факт «error»).
-func Extract(ctx context.Context, path string, mimeType string, opt Options) (Result, error) {
+func Extract(ctx context.Context, path, mimeType string, opt Options) (Result, error) {
 	mime := strings.ToLower(mimeType)
 	suffix := strings.ToLower(filepath.Ext(path))
 	res := Result{Engine: "text"}

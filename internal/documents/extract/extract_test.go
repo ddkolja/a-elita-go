@@ -45,7 +45,7 @@ func writeTextPDF(t *testing.T, lines ...string) string {
 		if i > 0 {
 			body.WriteString("0 -28 Td\n")
 		}
-		body.WriteString(fmt.Sprintf("(%s) Tj\n", l))
+		_, _ = fmt.Fprintf(&body, "(%s) Tj\n", l)
 	}
 	body.WriteString("ET\n")
 	stream := body.String()
@@ -61,14 +61,14 @@ func writeTextPDF(t *testing.T, lines ...string) string {
 	offsets := make([]int, len(objects)+1)
 	for i, o := range objects {
 		offsets[i+1] = sb.Len()
-		sb.WriteString(fmt.Sprintf("%d 0 obj\n%s\nendobj\n", i+1, o))
+		_, _ = fmt.Fprintf(&sb, "%d 0 obj\n%s\nendobj\n", i+1, o)
 	}
 	xref := sb.Len()
-	sb.WriteString(fmt.Sprintf("xref\n0 %d\n0000000000 65535 f \n", len(objects)+1))
+	_, _ = fmt.Fprintf(&sb, "xref\n0 %d\n0000000000 65535 f \n", len(objects)+1)
 	for i := 1; i <= len(objects); i++ {
-		sb.WriteString(fmt.Sprintf("%010d 00000 n \n", offsets[i]))
+		_, _ = fmt.Fprintf(&sb, "%010d 00000 n \n", offsets[i])
 	}
-	sb.WriteString(fmt.Sprintf("trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, xref))
+	_, _ = fmt.Fprintf(&sb, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objects)+1, xref)
 	p := filepath.Join(t.TempDir(), "text.pdf")
 	if err := os.WriteFile(p, []byte(sb.String()), 0o644); err != nil {
 		t.Fatal(err)
@@ -107,18 +107,18 @@ func writeImagePDF(t *testing.T, img image.Image) string {
 	offsets := make([]int, len(objects)+1)
 	for i, o := range objects[:4] {
 		offsets[i+1] = sb.Len()
-		sb.WriteString(fmt.Sprintf("%d 0 obj\n%s\nendobj\n", i+1, o))
+		_, _ = fmt.Fprintf(&sb, "%d 0 obj\n%s\nendobj\n", i+1, o)
 	}
 	offsets[5] = sb.Len()
-	sb.WriteString(fmt.Sprintf("5 0 obj\n%s", objects[4]))
+	_, _ = fmt.Fprintf(&sb, "5 0 obj\n%s", objects[4])
 	sb.Write(z.Bytes())
 	sb.WriteString("\nendstream\nendobj\n")
 	xref := sb.Len()
 	sb.WriteString("xref\n0 6\n0000000000 65535 f \n")
 	for i := 1; i <= 5; i++ {
-		sb.WriteString(fmt.Sprintf("%010d 00000 n \n", offsets[i]))
+		_, _ = fmt.Fprintf(&sb, "%010d 00000 n \n", offsets[i])
 	}
-	sb.WriteString(fmt.Sprintf("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", xref))
+	_, _ = fmt.Fprintf(&sb, "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", xref)
 	p := filepath.Join(t.TempDir(), "scan.pdf")
 	if err := os.WriteFile(p, []byte(sb.String()), 0o644); err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func writeDocx(t *testing.T, documentXML string) string {
 	_, _ = w.Write([]byte(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`))
 	w, _ = zw.Create("word/document.xml")
 	_, _ = w.Write([]byte(documentXML))
-	zw.Close()
+	_ = zw.Close()
 	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}

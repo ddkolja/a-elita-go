@@ -20,7 +20,7 @@ func xlsxText(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("xlsx: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	sheets := f.GetSheetList()
 	var sb strings.Builder
 	for _, name := range sheets {
@@ -54,7 +54,7 @@ func docxText(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("docx: %w", err)
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 	var doc *zip.File
 	for _, f := range zr.File {
 		if f.Name == "word/document.xml" {
@@ -69,7 +69,7 @@ func docxText(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("docx: %w", err)
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(rc, 64<<20))
 	if err != nil {
 		return "", fmt.Errorf("docx: %w", err)
@@ -181,13 +181,13 @@ func docxParagraphs(raw []byte) (string, error) {
 }
 
 // csvText — encoding/csv: строки через " | "; битый CSV → сырой текст (как fallback Python).
-func csvText(path string, max int) (string, error) {
+func csvText(path string, limit int) (string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	if len(raw) > max {
-		raw = raw[:max]
+	if len(raw) > limit {
+		raw = raw[:limit]
 	}
 	text := strings.ToValidUTF8(string(raw), "\uFFFD")
 	r := csv.NewReader(strings.NewReader(text))
@@ -214,13 +214,13 @@ func csvText(path string, max int) (string, error) {
 }
 
 // xmlText — текст узлов через "\n" (encoding/xml), без имён тегов и атрибутов.
-func xmlText(path string, max int) (string, error) {
+func xmlText(path string, limit int) (string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	if len(raw) > max {
-		raw = raw[:max]
+	if len(raw) > limit {
+		raw = raw[:limit]
 	}
 	dec := xml.NewDecoder(bytes.NewReader(raw))
 	var lines []string

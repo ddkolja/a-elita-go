@@ -62,7 +62,7 @@ func ocrPDF(ctx context.Context, path string, pageCount int, opt Options) ([]str
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	last := min(pageCount, opt.MaxOCRPages)
 	if last < 1 {
 		last = 1
