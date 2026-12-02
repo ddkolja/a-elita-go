@@ -53,6 +53,7 @@ func storeFixture(t *testing.T) (*PgStore, *pgxpool.Pool) {
 	if _, err := pool.Exec(context.Background(), legacyDDL); err != nil {
 		t.Fatalf("legacy ddl: %v", err)
 	}
+	dbtest.ApplyLegacyDocuments(t, pool) // 00003 меняет document_* таблицы
 	migrateUp(t, pool)
 	return NewPgStore(pool), pool
 }

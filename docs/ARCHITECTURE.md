@@ -4,6 +4,8 @@
 `../.hermes/plans/2026-12-01_193857-a-elita-go-migration.md`, аудиты — `../go-migration/INDEX.md`.
 Референс стиля — github.com/MasterErik/translator.
 
+- `migrations/00003_documents_v2.sql` (фаза 4.6): статусы D9 (`pending/processing/done/needs_review/error`, data-migration из `unprocessed/ready`+`needs_review`), `operation_date`/`verified_at`, `document_line_items` (D16, FK → document_records CASCADE), FTS `search_vector` + pg_trgm GIN, FK-индексы DB-6, `kv.rules_version`. Down возвращает старые статусы.
+
 ## Раскладка
 
 ```
