@@ -36,6 +36,7 @@ func errAPI(status int, msg string) error { return &httpx.APIError{Status: statu
 // Guard — сессия + принципал в контексте (auth.Middleware.Require); в тестах — подставной.
 type Guard interface {
 	Require(next http.Handler) http.Handler
+	RequirePage(next http.Handler) http.Handler
 }
 
 // goHeader — `X-Handler: go` на ответах обработчиков вне wrapper `g` (файл, ZIP, страницы).

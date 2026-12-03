@@ -34,10 +34,10 @@ func (d Deps) Pages(mux *http.ServeMux, mw Guard) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(b) //nolint:errcheck // ответ клиенту; обрыв соединения не меняет состояние
 	}
-	mux.Handle("GET /documents", mw.Require(goHeader(http.HandlerFunc(page))))
-	mux.Handle("GET /documents/", mw.Require(goHeader(http.HandlerFunc(page))))
-	mux.Handle("GET /library", mw.Require(goHeader(http.HandlerFunc(page))))
-	mux.Handle("GET /library/{record}", mw.Require(goHeader(http.HandlerFunc(d.recordPage))))
+	mux.Handle("GET /documents", mw.RequirePage(goHeader(http.HandlerFunc(page))))
+	mux.Handle("GET /documents/", mw.RequirePage(goHeader(http.HandlerFunc(page))))
+	mux.Handle("GET /library", mw.RequirePage(goHeader(http.HandlerFunc(page))))
+	mux.Handle("GET /library/{record}", mw.RequirePage(goHeader(http.HandlerFunc(d.recordPage))))
 	mux.Handle("GET /documents/app.js", goHeader(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, err := web.DocumentsApp()
 		if err != nil {

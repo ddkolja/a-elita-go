@@ -37,6 +37,24 @@ type Middleware struct {
 
 // Require закрывает цепочку deny-by-default: без валидной сессии — 401 JSON.
 func (m Middleware) Require(next http.Handler) http.Handler {
+	return m.require(next, func(w http.ResponseWriter, r *http.Request) {
+		httpx.Error(w, r, http.StatusUnauthorized, "Требуется вход")
+	})
+}
+
+// RequirePage — как Require для HTML-страниц: без сессии браузер уходит на /login (303),
+// parity с require_auth страниц Python; API-клиенты без сессии получают 401 JSON как раньше.
+func (m Middleware) RequirePage(next http.Handler) http.Handler {
+	return m.require(next, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.Header.Get("Accept"), "text/html") {
+			httpx.Error(w, r, http.StatusUnauthorized, "Требуется вход")
+			return
+		}
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	})
+}
+
+func (m Middleware) require(next http.Handler, unauthorized http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !m.checkOrigin(w, r) {
 			return
@@ -52,7 +70,7 @@ func (m Middleware) Require(next http.Handler) http.Handler {
 		}
 		p, extended, err := m.Svc.Authenticate(r.Context(), tok)
 		if err != nil {
-			httpx.Error(w, r, http.StatusUnauthorized, "Требуется вход")
+			unauthorized(w, r)
 			return
 		}
 		if extended && r.Method == http.MethodGet {

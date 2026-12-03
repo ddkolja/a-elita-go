@@ -25,6 +25,8 @@ import (
 
 type fakeGuard struct{ p *auth.Principal }
 
+func (g *fakeGuard) RequirePage(next http.Handler) http.Handler { return g.Require(next) }
+
 func (g *fakeGuard) Require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if g.p == nil {

@@ -110,3 +110,24 @@ func TestRequire_SlidingRefreshesCookieOnGet(t *testing.T) {
 		t.Fatalf("cookie not refreshed: %v", w.Result().Cookies())
 	}
 }
+
+func TestRequirePage_NoSessionBrowserRedirectsToLogin(t *testing.T) {
+	st := NewStubStore()
+	s, _ := newSvc(st)
+	h := Middleware{Svc: s}.RequirePage(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+
+	r := httptest.NewRequest(http.MethodGet, "/documents", nil)
+	r.Header.Set("Accept", "text/html,application/xhtml+xml")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login" {
+		t.Fatalf("browser: %d %q", w.Code, w.Header().Get("Location"))
+	}
+
+	r = httptest.NewRequest(http.MethodGet, "/documents", nil) // fetch/клиент без Accept: text/html
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("api client: %d", w.Code)
+	}
+}
