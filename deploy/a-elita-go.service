@@ -7,7 +7,7 @@ Wants=network-online.target
 User=ubuntu
 WorkingDirectory=/home/ubuntu/crm-go
 EnvironmentFile=/home/ubuntu/crm/.env
-ExecStart=/home/ubuntu/crm-go/current/a-elita-go -config /home/ubuntu/crm-go/current/config.yaml
+ExecStart=/home/ubuntu/crm-go/current/bin/a-elita-server -config /home/ubuntu/crm-go/current/config.yaml
 Restart=always
 RestartSec=5
 # Жёсткие лимиты: файлы и OCR обрабатывает worker, не server
