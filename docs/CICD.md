@@ -1,5 +1,7 @@
 # CI/CD: GitHub Actions → VPS (A-Elita Go)
 
+> `.env` прода не source-ится в bash: `DATABASE_URL` содержит незаквоченный `&` (bash обрывает значение → миграции ушли бы в `public`). Значение читается `sed`-ом буквально, migrate запускается только при `search_path%3Dprod_` в URL.
+
 > concurrency-группа `a-elita-production-deploy` объявлена один раз на уровне workflow. Job-level `concurrency` с тем же именем в deployment-job даёт мгновенный failure без runner/шагов/логов (GitHub: "deadlock was detected for concurrency group") — не дублировать.
 
 Единственный способ выкладки — GitHub Actions (указание владельца от 02.12.2026).

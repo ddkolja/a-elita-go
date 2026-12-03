@@ -150,7 +150,11 @@ jobs:
           ln -sfn "$REL" "$APP/current.new" && mv -T "$APP/current.new" "$APP/current"
           echo "$SHA" > "$APP/DEPLOYED_COMMIT"
           if [ "$MIGRATE" = "true" ]; then
-            (cd "$APP/current" && set -a && . /home/ubuntu/crm/.env && set +a && ./bin/a-elita-migrate up)
+            # .env прод-приложения не source-им: DATABASE_URL содержит незаквоченный "&" (bash оборвал бы
+            # значение, и миграции ушли бы в public). Берём значение буквально и требуем search_path прод-схемы.
+            DBURL=$(sed -n 's/^DATABASE_URL=//p' /home/ubuntu/crm/.env | tr -d '\r')
+            case "$DBURL" in *search_path%3Dprod_*) ;; *) echo "DATABASE_URL without prod search_path — refuse to migrate"; exit 1;; esac
+            (cd "$APP/current" && DATABASE_URL="$DBURL" ./bin/a-elita-migrate up && DATABASE_URL="$DBURL" ./bin/a-elita-migrate status)
           fi
           for u in $UNITS; do sudo systemctl restart "$u"; done
           sleep 2
