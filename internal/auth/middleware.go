@@ -64,6 +64,12 @@ func (m Middleware) require(next http.Handler, unauthorized http.HandlerFunc) ht
 			tok = c.Value
 		}
 		if tok == "" {
+			// Легаси-кука Python: вошедшие через Telegram-виджет до переключения на Go не имеют ael_session.
+			if c, err := r.Cookie(LegacyCookieName); err == nil {
+				tok = c.Value
+			}
+		}
+		if tok == "" {
 			if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 				tok = strings.TrimSpace(h[7:])
 			}

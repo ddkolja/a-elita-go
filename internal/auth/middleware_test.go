@@ -131,3 +131,49 @@ func TestRequirePage_NoSessionBrowserRedirectsToLogin(t *testing.T) {
 		t.Fatalf("api client: %d", w.Code)
 	}
 }
+
+// Легаси-кука Python (session=uid.exp.sig, подпись sha256("session:"+бот-токен)) — это то, что есть у
+// всех, кто вошёл через Telegram-виджет до переключения на Go; без её приёма /api/library/* отвечал 401.
+func TestRequire_LegacyPythonCookie(t *testing.T) {
+	st := NewStubStore()
+	user42(st)
+	s, _ := newSvc(st)
+	h := Middleware{Svc: s, PublicURL: "https://a"}.Require(muxProbe())
+	legacy := SignLegacySession(42, LegacySecret(testToken), time.Now())
+
+	r := httptest.NewRequest(http.MethodGet, "/api/library/months", nil)
+	r.AddCookie(&http.Cookie{Name: LegacyCookieName, Value: legacy})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || w.Body.String() != "M" {
+		t.Fatalf("legacy cookie: %d %q", w.Code, w.Body.String())
+	}
+
+	// протухшая легаси-кука — 401
+	expired := SignLegacySession(42, LegacySecret(testToken), time.Now().Add(-LegacyTTL-time.Hour))
+	r = httptest.NewRequest(http.MethodGet, "/api/library/months", nil)
+	r.AddCookie(&http.Cookie{Name: LegacyCookieName, Value: expired})
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expired legacy cookie: %d", w.Code)
+	}
+	// чужой секрет — 401
+	foreign := SignLegacySession(42, LegacySecret("other-bot"), time.Now())
+	r = httptest.NewRequest(http.MethodGet, "/api/library/months", nil)
+	r.AddCookie(&http.Cookie{Name: LegacyCookieName, Value: foreign})
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("foreign legacy cookie: %d", w.Code)
+	}
+}
+
+func muxProbe() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/library/months", func(w http.ResponseWriter, r *http.Request) {
+		p, _ := FromContext(r.Context())
+		_, _ = w.Write([]byte(p.Name))
+	})
+	return mux
+}

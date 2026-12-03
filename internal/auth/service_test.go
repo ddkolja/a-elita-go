@@ -151,7 +151,8 @@ func TestAuthenticate_RevokeAndSlide(t *testing.T) {
 	s, _ := newSvc(st)
 	_, tok, _ := s.Login(context.Background(), tg(t, 42, "m"))
 
-	if _, _, err := s.Authenticate(context.Background(), "bogus"); !errors.Is(err, ErrNotFound) {
+	// bogus — не серверная сессия и не легаси-кука Python → unauthorized
+	if _, _, err := s.Authenticate(context.Background(), "bogus"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("bogus: %v", err)
 	}
 	if _, _, err := s.Authenticate(context.Background(), ""); !errors.Is(err, ErrUnauthorized) {

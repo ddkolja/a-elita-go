@@ -300,6 +300,18 @@ func (s *Service) Authenticate(ctx context.Context, tok string) (p *Principal, e
 		return nil, false, ErrUnauthorized
 	}
 	sess, err := s.store.SessionByHash(ctx, HashToken(tok))
+	if errors.Is(err, ErrNotFound) {
+		// Не серверная сессия — проверяем формат легаси-куки Python (verify_session, admin.py).
+		var uid int64
+		if s.opts.BotToken != "" {
+			uid = VerifyLegacySession(tok, LegacySecret(s.opts.BotToken), s.now())
+		}
+		if uid == 0 {
+			return nil, false, ErrUnauthorized
+		}
+		p, err = s.principalOf(ctx, uid)
+		return p, false, err
+	}
 	if err != nil {
 		return nil, false, err
 	}
