@@ -18,7 +18,7 @@ func writeYAML(t *testing.T, body string) string {
 
 func clearEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{"LISTEN_ADDR", "LEGACY_ADDR", "DATABASE_URL", "DB_POOL_MAX", "SHUTDOWN_GRACE", "PUBLIC_URL", "UPLOADS_PATH", "AELITA_TELEGRAM_TOKEN", "ADMIN_PASSWORD_HASH"} {
+	for _, k := range []string{"LISTEN_ADDR", "LEGACY_ADDR", "DATABASE_URL", "DB_POOL_MAX", "SHUTDOWN_GRACE", "PUBLIC_URL", "UPLOADS_PATH", "TELEGRAM_TOKEN", "AELITA_TELEGRAM_TOKEN", "ADMIN_PASSWORD_HASH"} {
 		t.Setenv(k, "")
 	}
 }
@@ -110,5 +110,22 @@ func TestValidate(t *testing.T) {
 	c.PublicURL = "https://a-elita.dieza.net/"
 	if err := c.Validate(); err != nil {
 		t.Error(err)
+	}
+}
+
+// Телеграм-токен веб-приложения — TELEGRAM_TOKEN (как в Python config.py), не AELITA_TELEGRAM_TOKEN.
+func TestLoad_TelegramTokenEnv(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("TELEGRAM_TOKEN", "123:web")
+	t.Setenv("AELITA_TELEGRAM_TOKEN", "456:diary")
+	t.Setenv("DATABASE_URL", "postgresql:///x")
+	t.Setenv("UPLOADS_PATH", "/tmp/u")
+	t.Setenv("PUBLIC_URL", "https://a.example")
+	c, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.TelegramToken != "123:web" {
+		t.Fatalf("TelegramToken = %q, want web-bot token", c.TelegramToken)
 	}
 }

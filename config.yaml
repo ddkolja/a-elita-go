@@ -1,5 +1,5 @@
 # A-Elita Go — несекретная конфигурация (референс: MasterErik/translator config.yaml).
-# Секреты (DATABASE_URL, AELITA_TELEGRAM_TOKEN, ADMIN_PASSWORD_HASH) — только в .env.
+# Секреты (DATABASE_URL, TELEGRAM_TOKEN, ADMIN_PASSWORD_HASH) — только в .env.
 # Переменные окружения перекрывают значения этого файла.
 
 # Go-сервер слушает здесь; nginx проксирует на этот порт, неперенесённые

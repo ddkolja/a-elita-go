@@ -24,7 +24,7 @@ import (
 const DefaultShutdownGrace = 15 * time.Second
 
 // Config — настройки server и worker. Поля с секретами (DATABASE_URL,
-// AELITA_TELEGRAM_TOKEN, ADMIN_PASSWORD_HASH) в config.yaml не кладём — только .env.
+// TELEGRAM_TOKEN, ADMIN_PASSWORD_HASH) в config.yaml не кладём — только .env.
 type Config struct {
 	// LISTEN_ADDR — где слушает Go-сервер (nginx проксирует сюда, D1).
 	ListenAddr string `yaml:"LISTEN_ADDR"`
@@ -40,8 +40,10 @@ type Config struct {
 	PublicURL string `yaml:"PUBLIC_URL"`
 	// UPLOADS_PATH — каталог оригиналов документов.
 	UploadsDir string `yaml:"UPLOADS_PATH"`
-	// AELITA_TELEGRAM_TOKEN — токен бота рабочего дневника (секрет).
-	TelegramToken string `yaml:"AELITA_TELEGRAM_TOKEN"`
+	// TELEGRAM_TOKEN — бот веб-приложения (config.py:73): Telegram-виджет входа, подпись легаси-куки
+	// session (sha256("session:"+токен)), уведомления о входе. НЕ AELITA_TELEGRAM_TOKEN (бот дневника):
+	// с ним легаси-куки Python не проходили проверку → 401 на /api/library/*.
+	TelegramToken string `yaml:"TELEGRAM_TOKEN"`
 	// ADMIN_PASSWORD_HASH — pbkdf2-sha256$iter$salt$hash; пусто = аварийный вход отключён.
 	AdminPasswordHash string `yaml:"ADMIN_PASSWORD_HASH"`
 	// ALLOWED_TG_IDS — платформенные владельцы (бутстрап без записи в users), через запятую.
