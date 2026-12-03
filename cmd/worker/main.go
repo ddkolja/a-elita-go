@@ -22,11 +22,12 @@ import (
 )
 
 func main() {
+	cfgPath := flag.String("config", "config.yaml", "path to config.yaml")
 	reprocess := flag.Bool("reprocess-all", false, "enqueue every document lacking extraction for current sha256, then exit")
 	duplicates := flag.Bool("duplicates", false, "print duplicate-original report as JSON, then exit")
 	flag.Parse()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	cfg, err := config.Load("config.yaml")
+	cfg, err := config.Load(*cfgPath)
 	if err != nil {
 		slog.Error("config", "err", err)
 		os.Exit(1)

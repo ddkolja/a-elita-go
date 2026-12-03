@@ -1,5 +1,5 @@
 [Unit]
-Description=A-Elita Go worker (document queue, Telegram bot)
+Description=A-Elita Go worker (document recognition queue, library reconcile)
 After=network-online.target a-elita-go.service
 Wants=network-online.target
 
