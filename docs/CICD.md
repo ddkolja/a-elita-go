@@ -1,5 +1,7 @@
 # CI/CD: GitHub Actions → VPS (A-Elita Go)
 
+> concurrency-группа `a-elita-production-deploy` объявлена один раз на уровне workflow. Job-level `concurrency` с тем же именем в deployment-job даёт мгновенный failure без runner/шагов/логов (GitHub: "deadlock was detected for concurrency group") — не дублировать.
+
 Единственный способ выкладки — GitHub Actions (указание владельца от 02.12.2026).
 Ручные `release.sh`, `ci-deploy.sh`, rsync с ноутбука — **не актуальны и запрещены**.
 
