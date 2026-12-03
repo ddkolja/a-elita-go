@@ -111,8 +111,17 @@ func (d Deps) documentDetail(r *http.Request) (any, error) {
 	}, tenant, doc.ID); err != nil {
 		return nil, err
 	}
+	// 4.14: дубликаты по stored_files.sha256 — только помечаются в карточке, не удаляются.
+	dupes := []string{}
+	if err := scanAll(ctx, d.Pool, `SELECT d2.id::text FROM document_records d
+		JOIN stored_files f ON f.tenant_id=d.tenant_id AND f.id=d.file_id
+		JOIN stored_files f2 ON f2.tenant_id=f.tenant_id AND f2.sha256=f.sha256
+		JOIN document_records d2 ON d2.tenant_id=f2.tenant_id AND d2.file_id=f2.id
+		WHERE d.tenant_id=$1 AND d.id=$2 AND d2.id<>d.id ORDER BY d2.id`, &dupes, func(x *string) []any { return []any{x} }, tenant, doc.ID); err != nil {
+		return nil, err
+	}
 	return map[string]any{"document": doc, "categories": categories, "tags": tags, "purposes": purposes,
-		"sources": sources, "trades": trades, "comments": comments, "line_items": items}, nil
+		"sources": sources, "trades": trades, "comments": comments, "line_items": items, "duplicates": dupes}, nil
 }
 
 // setLinksTx — routes.py:89: связи с таксономией (replace/add/remove).
