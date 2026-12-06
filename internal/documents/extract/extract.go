@@ -14,17 +14,19 @@ import (
 	"time"
 )
 
-// Result — то же, что dict из extractors.extract(): engine, page_count, text, pages.
+// Result — то же, что dict из extractors.extract(): engine, page_count, text, pages,
+// плюс уверенность OCR из Tesseract TSV (0 — если OCR не было).
 type Result struct {
-	Engine    string
-	PageCount int
-	Text      string
-	Pages     []string
+	Engine           string
+	PageCount        int
+	Text             string
+	Pages            []string
+	OCRConfidence    float64
+	OCRMinConfidence float64
 }
 
-// Options — таймауты и параметры OCR (extractors.py: OCR_MIN_CHARS=40, SUBPROCESS_TIMEOUT=180,
-// 20 страниц, 200 dpi, rus+eng, psm 4 → psm 3). Tesseract без --oem: на проде OEM 0 (legacy)
-// отсутствует в traineddata (R1 фазы 0), Python тоже его не передаёт.
+// Options — таймауты и параметры OCR. Отличия от extractors.py: est в языках,
+// 300 dpi, 40 страниц, unpaper-препроцессинг и qpdf для PDF с пустым паролем.
 type Options struct {
 	Timeout      time.Duration // на каждый внешний вызов
 	OCRMinChars  int           // короче — считаем сканом и идём в OCR
@@ -36,20 +38,26 @@ type Options struct {
 	PdfinfoBin   string
 	PdftoppmBin  string
 	TesseractBin string
+	UnpaperBin   string
+	QpdfBin      string
+	Preprocess   bool
 }
 
 func Default() Options {
 	return Options{
 		Timeout:      180 * time.Second,
 		OCRMinChars:  40,
-		MaxOCRPages:  20,
-		DPI:          200,
-		Langs:        "rus+eng",
+		MaxOCRPages:  40,
+		DPI:          300,
+		Langs:        "rus+est+eng",
 		MaxFallback:  200_000,
 		PdftotextBin: "pdftotext",
 		PdfinfoBin:   "pdfinfo",
 		PdftoppmBin:  "pdftoppm",
 		TesseractBin: "tesseract",
+		UnpaperBin:   "unpaper",
+		QpdfBin:      "qpdf",
+		Preprocess:   true,
 	}
 }
 
@@ -79,12 +87,13 @@ func Extract(ctx context.Context, path, mimeType string, opt Options) (Result, e
 
 	case imageSuffixes[suffix] || strings.HasPrefix(mime, "image/"):
 		res.Engine = "tesseract"
-		pages, err := ocrImage(ctx, path, opt)
+		text, mean, minConf, err := tesseractPage(ctx, path, opt)
 		res.PageCount = 1
 		if err != nil {
 			return res, err
 		}
-		res.Pages, res.Text = pages, strings.Join(pages, "\n")
+		res.OCRConfidence, res.OCRMinConfidence = mean, minConf
+		res.Pages, res.Text = []string{text}, text
 		return res, nil
 
 	case suffix == ".xlsx" || suffix == ".xlsm" || strings.Contains(mime, "spreadsheet") || strings.Contains(mime, "excel"):
