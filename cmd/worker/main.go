@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ddkolja/a-elita-go/internal/accounting"
 	"github.com/ddkolja/a-elita-go/internal/config"
 	"github.com/ddkolja/a-elita-go/internal/db"
 	"github.com/ddkolja/a-elita-go/internal/documents"
@@ -63,7 +64,11 @@ func run(ctx context.Context, cfg config.Config) error {
 	// Очередь распознавания документов (фаза 4.8/4.9): Ensure каждые 300 с, 2 воркера.
 	queue := jobs.New(pool)
 	pipeline := documents.New(pool, cfg.UploadsDir)
-	worker := jobs.NewWorker(queue, pipeline, jobs.DefaultWorker)
+	var proc jobs.Processor = pipeline
+	if cfg.AcctDraft {
+		proc = accounting.Processor{Next: pipeline, Acct: accounting.New(pool)}
+	}
+	worker := jobs.NewWorker(queue, proc, jobs.DefaultWorker)
 
 	// Сверка легаси-файлов с библиотекой (reconcile.py): каждые 300 с, advisory lock — один backfill на базу.
 	go func() {

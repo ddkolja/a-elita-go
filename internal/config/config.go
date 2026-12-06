@@ -48,6 +48,8 @@ type Config struct {
 	AdminPasswordHash string `yaml:"ADMIN_PASSWORD_HASH"`
 	// ALLOWED_TG_IDS — платформенные владельцы (бутстрап без записи в users), через запятую.
 	AllowedTgIDs string `yaml:"ALLOWED_TG_IDS"`
+	// ACCT_DRAFT — воркер создаёт черновики проводок по распознанным документам.
+	AcctDraft bool `yaml:"ACCT_DRAFT"`
 }
 
 // Load собирает конфиг: дефолты → yaml (path может быть пустым) → .env → env.

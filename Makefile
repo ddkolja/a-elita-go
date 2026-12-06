@@ -29,6 +29,7 @@ build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/a-elita-go-$(SHA) ./cmd/server
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/a-elita-worker-$(SHA) ./cmd/worker
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/a-elita-migrate-$(SHA) ./cmd/migrate
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/a-elita-acct-$(SHA) ./cmd/acct
 
 generate:
 	go tool sqlc generate
