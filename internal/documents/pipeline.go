@@ -21,6 +21,7 @@ import (
 
 	"github.com/ddkolja/a-elita-go/internal/documents/extract"
 	"github.com/ddkolja/a-elita-go/internal/documents/jobs"
+	"github.com/ddkolja/a-elita-go/internal/einvoice"
 	"github.com/ddkolja/a-elita-go/internal/rules"
 )
 
@@ -223,6 +224,18 @@ func (p *Pipeline) ProcessDocument(ctx context.Context, tenantID int64, document
 		return Result{}, ErrChecksum
 	}
 
+	// XML e-invoice (UBL/Peppol) — суммы берём из тегов, OCR не нужен.
+	if strings.EqualFold(filepath.Ext(path), ".xml") {
+		if inv, ok, err := einvoice.ParseFile(path); err != nil {
+			return Result{}, err
+		} else if ok {
+			text := inv.CanonicalText()
+			facts := rules.FactsFromText(text, rec.OriginalName, names)
+			inv.Override(facts)
+			return p.applyAll(ctx, rec, facts, "ubl", text, []string{text}, 0, 0)
+		}
+	}
+
 	xr, xerr := extract.Extract(ctx, path, rec.MimeType, p.options)
 	xr = extract.Sanitize(xr)
 	text := xr.Text
@@ -248,17 +261,17 @@ func (p *Pipeline) ProcessDocument(ctx context.Context, tenantID int64, document
 		pages = pages[:maxTextPages]
 	}
 	facts := rules.FactsFromText(text, rec.OriginalName, names)
-	return p.applyAll(ctx, rec, facts, engine, text, pages)
+	return p.applyAll(ctx, rec, facts, engine, text, pages, xr.OCRConfidence, xr.OCRMinConfidence)
 }
 
 // applyAll — транзакция: extraction upsert + факты + record + line items + audit.
-func (p *Pipeline) applyAll(ctx context.Context, rec record, facts *rules.Facts, engine, text string, pages []string) (Result, error) {
+func (p *Pipeline) applyAll(ctx context.Context, rec record, facts *rules.Facts, engine, text string, pages []string, ocrConf, ocrMin float64) (Result, error) {
 	tx, err := p.db.Begin(ctx)
 	if err != nil {
 		return Result{}, fmt.Errorf("pipeline begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := upsertExtraction(ctx, tx, rec, engine, text, pages); err != nil {
+	if err := upsertExtraction(ctx, tx, rec, engine, text, pages, ocrConf, ocrMin); err != nil {
 		return Result{}, err
 	}
 	res, err := ApplyAnalysis(ctx, tx, rec, facts, engine, text)
@@ -272,16 +285,18 @@ func (p *Pipeline) applyAll(ctx context.Context, rec record, facts *rules.Facts,
 }
 
 // upsertExtraction — pipeline.py:103-112.
-func upsertExtraction(ctx context.Context, tx pgx.Tx, rec record, engine, text string, pages []string) error {
+func upsertExtraction(ctx context.Context, tx pgx.Tx, rec record, engine, text string, pages []string, ocrConf, ocrMin float64) error {
 	pagesJSON, err := json.Marshal(pages)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO document_extractions(tenant_id,document_id,file_sha256,engine,page_count,text,text_pages)
-	    VALUES ($1,$2,$3,$4,$5,$6,$7)
+	_, err = tx.Exec(ctx, `INSERT INTO document_extractions(tenant_id,document_id,file_sha256,engine,page_count,text,text_pages,ocr_confidence,ocr_min_confidence)
+	    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 	    ON CONFLICT (tenant_id,document_id,file_sha256,engine) DO UPDATE SET
-	        page_count=EXCLUDED.page_count, text=EXCLUDED.text, text_pages=EXCLUDED.text_pages, created_at=now()`,
-		rec.TenantID, rec.ID, rec.SHA256, engine, len(pages), text, pagesJSON)
+	        page_count=EXCLUDED.page_count, text=EXCLUDED.text, text_pages=EXCLUDED.text_pages,
+	        ocr_confidence=EXCLUDED.ocr_confidence, ocr_min_confidence=EXCLUDED.ocr_min_confidence,
+	        created_at=now()`,
+		rec.TenantID, rec.ID, rec.SHA256, engine, len(pages), text, pagesJSON, ocrConf, ocrMin)
 	if err != nil {
 		return fmt.Errorf("pipeline extraction: %w", err)
 	}
@@ -378,6 +393,20 @@ func ApplyAnalysis(ctx context.Context, tx pgx.Tx, rec record, facts *rules.Fact
 	if _, err := tx.Exec(ctx, `DELETE FROM document_facts WHERE tenant_id=$1 AND document_id=$2
 	    AND source<>'user' AND NOT (field = ANY($3))`, rec.TenantID, rec.ID, collected); err != nil {
 		return Result{}, fmt.Errorf("pipeline facts cleanup: %w", err)
+	}
+
+	values := make(map[string]string, len(collected))
+	for _, field := range collected {
+		if f, ok := facts.Get(field); ok {
+			values[field] = f.Value
+		}
+	}
+	critical, err := applyChecks(ctx, tx, rec, values)
+	if err != nil {
+		return Result{}, err
+	}
+	if critical {
+		needsReview = true
 	}
 
 	// kind: только если other/пусто/тот же и conf ≥ 0.7 (pipeline.py:185-189).

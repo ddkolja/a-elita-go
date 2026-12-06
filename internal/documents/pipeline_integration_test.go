@@ -40,7 +40,8 @@ func pipelineFixture(t *testing.T) (*Pipeline, *pgxpool.Pool, string) {
 	dbtest.ApplyLegacyDocuments(t, pool)
 	uploads := t.TempDir()
 	// миграции (новые статусы D9, document_line_items) поверх легаси-схемы
-	if _, err := pool.Exec(context.Background(), `CREATE TABLE users (id bigint PRIMARY KEY, tenant_id bigint)`); err != nil {
+	if _, err := pool.Exec(context.Background(), `CREATE TABLE users (id bigint PRIMARY KEY, tenant_id bigint);
+	    CREATE UNIQUE INDEX IF NOT EXISTS firms_tenant_id_uq ON firms (tenant_id, id)`); err != nil {
 		t.Fatal(err)
 	}
 	dbtest.MigrateUp(t, pool)
@@ -81,6 +82,82 @@ func one(t *testing.T, pool *pgxpool.Pool, q string, args ...any) string {
 
 // TestPipeline_GoldenInvoice — сквозной прогон реального инвойса из golden-набора (локально):
 // факты в БД == ожидания Python, период == Python, позиции D16, заголовок, audit, идемпотентность.
+func TestPipeline_UBLInvoice(t *testing.T) {
+	const ubl = `<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2">
+  <ID>INV-1</ID><IssueDate>2026-11-15</IssueDate><DocumentCurrencyCode>EUR</DocumentCurrencyCode>
+  <AccountingSupplierParty><Party><PartyName><Name>ACME OÜ</Name></PartyName>
+    <PartyTaxScheme><CompanyID>EE101010101</CompanyID></PartyTaxScheme></Party></AccountingSupplierParty>
+  <AccountingCustomerParty><Party><PartyName><Name>Buyer OÜ</Name></PartyName></Party></AccountingCustomerParty>
+  <TaxTotal><TaxAmount>24.20</TaxAmount></TaxTotal>
+  <LegalMonetaryTotal><TaxExclusiveAmount>121.00</TaxExclusiveAmount>
+    <TaxInclusiveAmount>145.20</TaxInclusiveAmount><PayableAmount>145.20</PayableAmount></LegalMonetaryTotal>
+  <InvoiceLine><ID>1</ID><InvoicedQuantity>2</InvoicedQuantity><LineExtensionAmount>21.00</LineExtensionAmount>
+    <Item><Name>Widget</Name></Item><Price><PriceAmount>10.50</PriceAmount></Price></InvoiceLine>
+</Invoice>`
+	p, pool, uploads := pipelineFixture(t)
+	ctx := context.Background()
+	id := seed(t, pool, uploads, "inv.xml", ubl, "pending", "", time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC))
+	if _, err := pool.Exec(ctx, `INSERT INTO firms (id, tenant_id, name) VALUES (3, 7, 'F') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := p.ProcessDocument(ctx, 7, id)
+	if err != nil {
+		t.Fatalf("process: %v", err)
+	}
+	if res.Engine != "ubl" {
+		t.Fatalf("engine=%q", res.Engine)
+	}
+	var total string
+	if err := pool.QueryRow(ctx, `SELECT value FROM document_facts
+	    WHERE tenant_id=7 AND document_id=$1 AND field='amount_total'`, id).Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total != "145.20" {
+		t.Fatalf("amount_total=%q", total)
+	}
+	if got := one(t, pool, `SELECT count(*)::text FROM document_line_items WHERE document_id=$1`, id); got != "1" {
+		t.Fatalf("line items=%s", got)
+	}
+}
+
+func TestPipeline_WritesChecks(t *testing.T) {
+	text := `INVOICE INV-2026-0042
+Invoice date: 15.03.2026
+Seller: Global Trade GmbH
+Buyer: OOO "Alpha"
+#  Item number  Description                 Qty  Unit price  Total price
+1  A-100        Widget MHWL4                2    10.50       21.00
+Subtotal                                               121.00
+VAT 20%                                                24.20
+Total amount                                           999.00
+`
+	p, pool, uploads := pipelineFixture(t)
+	ctx := context.Background()
+	id := seed(t, pool, uploads, "inv.txt", text, "pending", "", time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC))
+	if _, err := pool.Exec(ctx, `INSERT INTO firms (id, tenant_id, name) VALUES (3, 7, 'F') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.ProcessDocument(ctx, 7, id); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+	var code string
+	if err := pool.QueryRow(ctx, `SELECT code FROM document_checks
+	    WHERE tenant_id=7 AND document_id=$1 AND NOT ok`, id).Scan(&code); err != nil {
+		t.Fatalf("check row: %v", err)
+	}
+	if code != "totals_mismatch" {
+		t.Fatalf("code=%q", code)
+	}
+	var review bool
+	if err := pool.QueryRow(ctx, `SELECT needs_review FROM document_records WHERE tenant_id=7 AND id=$1`, id).Scan(&review); err != nil {
+		t.Fatal(err)
+	}
+	if !review {
+		t.Fatal("needs_review=false, want true")
+	}
+}
+
 func TestPipeline_GoldenInvoice(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "golden", "a58302985934fc8a.json"))
 	if err != nil {
