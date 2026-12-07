@@ -50,13 +50,16 @@ func syncReceiptExpense(ctx context.Context, tx pgx.Tx, rec record, f *rules.Fac
 		}
 	}
 	taxMode := "review"
+	deductible := 0
 	if vatAmount != nil {
 		taxMode = "refund"
+		deductible = 1
 	} else if vatRate == nil && currency == "EUR" {
 		// Стандартная ставка Эстонии с 01.07.2025 — 24%; ставка с чека не считалась.
 		vatRate = 24.0
 		vatSource = "default 24% (EE)"
 		taxMode = "refund"
+		deductible = 1
 	}
 	if title == "" {
 		title = fmt.Sprintf("Чек — %s %s", total, currency)
@@ -64,10 +67,10 @@ func syncReceiptExpense(ctx context.Context, tx pgx.Tx, rec record, f *rules.Fac
 	_, err = tx.Exec(ctx, `INSERT INTO expenses(firm_id,title,amount,ts,currency,acc_date,receipt_file,
 	    vat_rate,deductible,verified,vat_amount,vat_source,source_ref,file_hash,doc_kind,
 	    accounting_group,tax_mode,refund_status,declared_paid,region)
-	    SELECT $1,$2,$3,$4,$5,$6,$7,$8,0,0,$9,$10,$11,$12,'receipt','ordinary',$13,'prepare',0,'EU'
+	    SELECT $1,$2,$3,$4,$5,$6,$7,$8,$14,0,$9,$10,$11,$12,'receipt','ordinary',$13,'prepare',0,'EU'
 	    WHERE NOT EXISTS (SELECT 1 FROM expenses e WHERE e.firm_id=$1 AND e.source_ref=$11)`,
 		rec.FirmID, title, amount, rec.ReceivedAt.Unix(), currency, date, rec.StorageKey,
-		vatRate, vatAmount, vatSource, "doc:"+rec.ID, rec.SHA256, taxMode)
+		vatRate, vatAmount, vatSource, "doc:"+rec.ID, rec.SHA256, taxMode, deductible)
 	if err != nil {
 		return fmt.Errorf("expenses insert: %w", err)
 	}
