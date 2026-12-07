@@ -11,23 +11,24 @@ import (
 // Правила Python их не знают, поэтому добавляем узкий слой после rules.FactsFromText:
 // golden-набор из 125 документов не меняется.
 var (
-	posReceiptRE = regexp.MustCompile(`(?i)(?:vli?pemakse\s+kvi+itung|\bkviitung\b)`)
+	// OCR путает L/I и T, поэтому «VLIPEMAKSE / VITPEMAKSE / VEIPEMAKSE» = pemakse.
+	posReceiptRE = regexp.MustCompile(`(?i)(?:pemakse\s*kvi+itung|kvi+itung|kvittung)`)
 	posSummaRE   = regexp.MustCompile(`(?i)summa\s*:?\s*(?:EUR\s*)?(\d[\d .,-]*\d|\d)`)
+	posAmountRE  = regexp.MustCompile(`(?i)\b(\d{1,6}[.,-]\d{2})\s*(?:EUR|BUR)\b`)
 	hyphenDecRE  = regexp.MustCompile(`^(\d{1,6})-(\d{2})$`)
 	money2RE     = regexp.MustCompile(`^\d+\.\d{2}$`)
 )
 
 func isPOSReceipt(text string) bool {
-	return posReceiptRE.MatchString(text) && strings.Contains(strings.ToLower(text), "summa")
+	if !posReceiptRE.MatchString(text) {
+		return false
+	}
+	low := strings.ToLower(text)
+	return strings.Contains(low, "summa") || strings.Contains(low, "pemakse") || strings.Contains(low, "mook")
 }
 
-// posReceiptTotal — «SUMMA : 2.40 EUR» / «SUMMA : 56-75 BUR» (OCR путает точку с дефисом).
-func posReceiptTotal(text string) string {
-	m := posSummaRE.FindStringSubmatch(text)
-	if m == nil {
-		return ""
-	}
-	s := strings.ReplaceAll(strings.TrimSpace(m[1]), " ", "")
+func normalizeAmount(s string) string {
+	s = strings.ReplaceAll(strings.TrimSpace(s), " ", "")
 	s = strings.ReplaceAll(s, ",", ".")
 	if h := hyphenDecRE.FindStringSubmatch(s); h != nil {
 		s = h[1] + "." + h[2]
@@ -38,6 +39,19 @@ func posReceiptTotal(text string) string {
 	return s
 }
 
+// posReceiptTotal — «SUMMA : 2.40 EUR», «SUMMA : 56-75 BUR» или просто «56-75 BUR».
+func posReceiptTotal(text string) string {
+	if m := posSummaRE.FindStringSubmatch(text); m != nil {
+		if v := normalizeAmount(m[1]); v != "" {
+			return v
+		}
+	}
+	if m := posAmountRE.FindStringSubmatch(text); m != nil {
+		return normalizeAmount(m[1])
+	}
+	return ""
+}
+
 func factValue(f *rules.Facts, key string) string {
 	if v, ok := f.Get(key); ok {
 		return v.Value
@@ -45,8 +59,7 @@ func factValue(f *rules.Facts, key string) string {
 	return ""
 }
 
-// applyReceiptFallback — распознать эстонский чек, если правила не справились:
-// тип receipt, итог из строки SUMMA, валюта EUR.
+// applyReceiptFallback — если правила не справились: тип receipt, итог SUMMA/карта, EUR.
 func applyReceiptFallback(f *rules.Facts, text string) bool {
 	if !isPOSReceipt(text) {
 		return false

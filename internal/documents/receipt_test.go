@@ -10,6 +10,8 @@ func TestPOSReceiptFallback(t *testing.T) {
 	cases := []struct{ name, text, want string }{
 		{"summa_colon", "Kviitung: 7051\nVLIPEMAKSE KVITTUNG\nSUMMA : 2.40 EUR\n", "2.40"},
 		{"hyphen", "Kviitung: 7\nVLIPEMAKSE KVITTUNG\nSUMMA : 56-75 BUR\n", "56.75"},
+		{"bare_bur", "VEIPEMAKSE KVITTUNG\nMOOK\n56-75 BUR\n", "56.75"},
+		{"vitpemakse", "VITPEMAKSE KVITTUNG\nSUMMA : 5.20 EUR\n", "5.20"},
 		{"kokku_only", "Kviitung 1\nKokku EUR 45,80\n", ""},
 	}
 	for _, c := range cases {

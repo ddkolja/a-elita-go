@@ -336,6 +336,8 @@ func toRulesDate(t time.Time) rules.Date {
 // Вызывается и из воркера, и при пересчёте по сохранённому extraction (правила обновились).
 // В Go статусы по D9: done / needs_review (Python писал 'ready'; CHECK 00003 допускает оба).
 func ApplyAnalysis(ctx context.Context, tx pgx.Tx, rec record, facts *rules.Facts, engine, text string) (Result, error) {
+	// Эстонские POS-чеки: до снимка значений, иначе новые факты не попадут в БД.
+	posReceipt := applyReceiptFallback(facts, text)
 	received := toRulesDate(rec.ReceivedAt)
 	var docDate, periodText rules.Date
 	var hasDocDate, hasPeriod bool
@@ -410,7 +412,6 @@ func ApplyAnalysis(ctx context.Context, tx pgx.Tx, rec record, facts *rules.Fact
 	}
 
 	// kind: только если other/пусто/тот же и conf ≥ 0.7 (pipeline.py:185-189).
-	posReceipt := applyReceiptFallback(facts, text)
 	newKind := ""
 	kindConf := 0.0
 	if f, ok := facts.Get("doc_type"); ok {
