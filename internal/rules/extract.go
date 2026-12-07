@@ -342,6 +342,10 @@ func totalAmount(text string) (total, currency string) {
 			continue
 		}
 		amounts := taggedAmounts(line[m.End:])
+		if len(amounts) == 0 {
+			// OCR часто читает десятичную точку как дефис: «SUMMA : 56-75 BUR».
+			amounts = taggedAmounts(hyphenDecimalRE.ReplaceAll(line[m.End:], "$1.$2"))
+		}
 		if len(amounts) == 0 && index+1 < len(lines) {
 			amounts = taggedAmounts(lines[index+1])
 		}

@@ -410,6 +410,7 @@ func ApplyAnalysis(ctx context.Context, tx pgx.Tx, rec record, facts *rules.Fact
 	}
 
 	// kind: только если other/пусто/тот же и conf ≥ 0.7 (pipeline.py:185-189).
+	posReceipt := applyReceiptFallback(facts, text)
 	newKind := ""
 	kindConf := 0.0
 	if f, ok := facts.Get("doc_type"); ok {
@@ -417,7 +418,7 @@ func ApplyAnalysis(ctx context.Context, tx pgx.Tx, rec record, facts *rules.Fact
 		kindConf = f.Confidence
 	}
 	kind := rec.Kind
-	if newKind != "" && (kind == kindOther || kind == "" || kind == newKind) && kindConf >= kindMinConf {
+	if newKind != "" && (kind == kindOther || kind == "" || kind == newKind || posReceipt) && kindConf >= kindMinConf {
 		kind = newKind
 	}
 
