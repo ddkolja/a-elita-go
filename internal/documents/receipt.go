@@ -12,7 +12,7 @@ import (
 // golden-набор из 125 документов не меняется.
 var (
 	posReceiptRE = regexp.MustCompile(`(?i)(?:vli?pemakse\s+kvi+itung|\bkviitung\b)`)
-	posSummaRE   = regexp.MustCompile(`(?i)summa\s*:?\s*(?:EUR\s*)?([0-9][0-9 .,-]*[0-9]|[0-9])`)
+	posSummaRE   = regexp.MustCompile(`(?i)summa\s*:?\s*(?:EUR\s*)?(\d[\d .,-]*\d|\d)`)
 	hyphenDecRE  = regexp.MustCompile(`^(\d{1,6})-(\d{2})$`)
 	money2RE     = regexp.MustCompile(`^\d+\.\d{2}$`)
 )
