@@ -453,6 +453,11 @@ func ApplyAnalysis(ctx context.Context, tx pgx.Tx, rec record, facts *rules.Fact
 		}
 	}
 
+	// Распознанный чек сразу попадает в реестр «Чеки» с суммой и НДС к возврату.
+	if err := syncReceiptExpense(ctx, tx, rec, facts, kind, title); err != nil {
+		return Result{}, err
+	}
+
 	// Позиции (D16): пересобираются по тексту при каждом распознавании.
 	if err := replaceLineItems(ctx, tx, rec, text); err != nil {
 		return Result{}, err
