@@ -179,11 +179,9 @@ var (
 	splitDateSepRE       = must(`[./-]`)
 	itemNumbersRE        = must(`\d+(?:[.,]\d+)?`)
 	hyphenDecimalRE      = must(`\b(\d{1,6})-(\d{2})\b`)
-	// OCR путает EUR и BUR на эстонских чеках («SUMMA : 56-75 BUR»).
-	ocrCurrencyFixRE = must(`(?i)\bBUR\b`)
-	digitRE          = must(`\d`)
-	currencyWordRE   = compileCurrencyWords()
-	fillers          = map[string]bool{"number": true, "no": true, "nr": true, "date": true, "num": true}
+	digitRE              = must(`\d`)
+	currencyWordRE       = compileCurrencyWords()
+	fillers              = map[string]bool{"number": true, "no": true, "nr": true, "date": true, "num": true}
 )
 
 var _ = totalRE
