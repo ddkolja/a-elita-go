@@ -422,6 +422,11 @@ func ApplyAnalysis(ctx context.Context, tx pgx.Tx, rec record, facts *rules.Fact
 	if newKind != "" && (kind == kindOther || kind == "" || kind == newKind || posReceipt) && kindConf >= kindMinConf {
 		kind = newKind
 	}
+	// Бумажный чек (фото) — всегда чек: OCR может прочитать «Arve» на кассовой ленте,
+	// но документ с телефона — это чек, а не счёт (правило владельца).
+	if kind != "receipt" && strings.HasPrefix(rec.MimeType, "image/") {
+		kind = "receipt"
+	}
 
 	// Период, выбранный вручную ('manual'), никогда не заменяется (pipeline.py:191-203).
 	status := statusDone
