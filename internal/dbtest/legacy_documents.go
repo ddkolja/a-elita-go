@@ -84,7 +84,7 @@ CREATE TABLE stored_files (
 );
 CREATE TABLE kv (k text PRIMARY KEY, v text NOT NULL);
 CREATE TABLE document_audit_events (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, document_id uuid NOT NULL, actor_user_id bigint, action text NOT NULL DEFAULT '', detail jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now());
-CREATE TABLE firms (id bigint PRIMARY KEY, tenant_id bigint NOT NULL, name text NOT NULL DEFAULT '');
+CREATE TABLE firms (id bigint PRIMARY KEY, tenant_id bigint NOT NULL, name text NOT NULL DEFAULT '', UNIQUE (tenant_id, id));
 CREATE TABLE document_comments (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, document_id uuid NOT NULL, author_user_id bigint, body text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE document_package_draft_items (id bigserial PRIMARY KEY, tenant_id bigint NOT NULL, draft_id uuid NOT NULL, document_id uuid NOT NULL,
 	selected_at timestamptz NOT NULL DEFAULT now(), UNIQUE (draft_id, document_id));

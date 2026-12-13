@@ -753,3 +753,33 @@ func TestLibrary_Pages(t *testing.T) {
 		t.Fatalf("anon page: %d", code)
 	}
 }
+
+func TestLibrary_AccountingReportReadOnly(t *testing.T) {
+	e := setup(t)
+	a := e.seedDoc(e.firmA, "Receipt", "receipt.pdf", []byte("receipt"))
+	sheet := e.seedDoc(e.firmA, "Table", "table.xlsx", []byte("table"))
+	foreign := e.seedDoc(e.firmB, "Foreign", "foreign.pdf", []byte("foreign"))
+	made := e.json("POST", "/api/library/packages", `{"name":"Reviewed","period_start":"2026-11-01","period_end":"2026-11-30","document_ids":["`+a+`","`+sheet+`"]}`, 200)
+	id := made["id"].(string)
+	before := e.json("GET", "/api/library/packages/"+id, "", 200)
+	if before["accounting_report"] != nil {
+		t.Fatal("ordinary packages must not have a report")
+	}
+	raw := `{"version":1,"package_id":"` + id + `","spreadsheet_document_id":"` + sheet + `","receipts":[{"source_document_id":"` + a + `"}]}`
+	e.exec(`INSERT INTO document_audit_events(tenant_id,document_id,actor_user_id,action,detail) VALUES($1,$2,$3,'accounting_report_generated',$4::jsonb)`, e.tenant, sheet, e.user, raw)
+	count := e.scalar(`SELECT count(*) FROM document_audit_events`)
+	for range 2 {
+		got := e.json("GET", "/api/library/packages/"+id, "", 200)
+		if got["accounting_report"] == nil {
+			t.Fatal("reviewed report not returned")
+		}
+	}
+	if e.scalar(`SELECT count(*) FROM document_audit_events`) != count {
+		t.Fatal("opening a report wrote audit events")
+	}
+	raw = `{"version":1,"package_id":"` + id + `","spreadsheet_document_id":"` + sheet + `","receipts":[{"source_document_id":"` + foreign + `"}]}`
+	e.exec(`INSERT INTO document_audit_events(tenant_id,document_id,actor_user_id,action,detail) VALUES($1,$2,$3,'accounting_report_generated',$4::jsonb)`, e.tenant, sheet, e.user, raw)
+	if got := e.json("GET", "/api/library/packages/"+id, "", 200); got["accounting_report"] != nil {
+		t.Fatal("report leaked a document outside the package")
+	}
+}

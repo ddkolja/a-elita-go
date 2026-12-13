@@ -592,7 +592,22 @@ func (d Deps) packageDetail(r *http.Request) (any, error) {
 	}, tenant, pkg.ID); err != nil {
 		return nil, err
 	}
-	return map[string]any{"package": packageMap(pkg), "items": items, "transfers": transfers}, nil
+	// Prepared bilingual accounting report, recorded when the reviewed table was generated.
+	var reportJSON string
+	err = d.Pool.QueryRow(ctx, `SELECT e.detail::text FROM document_audit_events e
+		JOIN document_package_items i ON i.tenant_id=e.tenant_id AND i.document_id=e.document_id
+		WHERE i.tenant_id=$1 AND i.package_id=$2 AND e.action='accounting_report_generated'
+		AND e.detail->>'package_id'=$3 ORDER BY e.id DESC LIMIT 1`, tenant, pkg.ID, strings.ToLower(r.PathValue("package_id"))).Scan(&reportJSON)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	members := make(map[string]bool, len(items))
+	for _, item := range items {
+		id := item.DocumentID.Bytes
+		members[fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])] = true
+	}
+	report := accountingReportForMembers([]byte(reportJSON), members)
+	return map[string]any{"package": packageMap(pkg), "items": items, "transfers": transfers, "accounting_report": report}, nil
 }
 
 // lateDocuments — GET /api/library/packages/{package_id}/late-documents.
