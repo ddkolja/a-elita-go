@@ -33,4 +33,12 @@ type Store interface {
 	SessionExtend(ctx context.Context, id string, until time.Time) error
 	SessionRevoke(ctx context.Context, id string) error
 	SessionRevokeAll(ctx context.Context, userID int64) error
+
+	// OIDCIdentityBySubject — привязка по (issuer, subject); ErrNotFound, если нет.
+	OIDCIdentityBySubject(ctx context.Context, issuer, subject string) (*OIDCIdentity, error)
+	// OIDCIdentityUpsertTG — привязать subject к tg_id (повторная привязка того же tg
+	// перезаписывает subject); чужой subject → ErrIdentityTaken.
+	OIDCIdentityUpsertTG(ctx context.Context, id *OIDCIdentity) error
+	// OIDCIdentityTouch — отметить успешный вход (last_login_at).
+	OIDCIdentityTouch(ctx context.Context, issuer, subject string) error
 }

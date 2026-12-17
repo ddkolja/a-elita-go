@@ -46,7 +46,7 @@ func Handler(cfg config.Config, d Deps) http.Handler {
 			BotToken: cfg.TelegramToken, AllowedTgIDs: ParseTgIDs(cfg.AllowedTgIDs), AdminPasswordHash: cfg.AdminPasswordHash,
 		})
 		store := d.Store
-		auth.Handlers{
+		authHandlers := auth.Handlers{
 			Svc: svc, LegacySecret: auth.LegacySecret(cfg.TelegramToken), SecureCookie: true,
 			BotUsername: func(context.Context) string { return d.BotUsername },
 			SystemName: func(ctx context.Context) string {
@@ -56,7 +56,19 @@ func Handler(cfg config.Config, d Deps) http.Handler {
 				}
 				return v
 			},
-		}.Routes(mux)
+		}
+		// Вход через auth.dieza.net (OIDC, публичный клиент + PKCE): нужны issuer и client_id;
+		// redirect_uri по умолчанию — <PUBLIC_URL>/auth/oidc/callback.
+		if cfg.OIDCIssuer != "" && cfg.OIDCClientID != "" {
+			redirect := cfg.OIDCRedirectURI
+			if redirect == "" {
+				redirect = strings.TrimRight(cfg.PublicURL, "/") + "/auth/oidc/callback"
+			}
+			authHandlers.OIDC = auth.NewOIDCProvider(auth.OIDCConfig{
+				Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, RedirectURI: redirect,
+			})
+		}
+		authHandlers.Routes(mux)
 	}
 	if d.Pool != nil && d.Store != nil {
 		// Фаза 4.13: библиотека документов — Go (API `/api/library/*` + страницы `/documents`, `/library*`);
