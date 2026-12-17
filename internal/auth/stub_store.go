@@ -14,11 +14,12 @@ type StubStore struct {
 	Sessions map[string]*Session // по token_hash
 	Settings map[string]string
 	Extended []string
+	OIDC     map[string]*OIDCIdentity // по issuer+"\x00"+subject
 }
 
 // NewStubStore — пустое хранилище.
 func NewStubStore() *StubStore {
-	return &StubStore{Users: map[int64]*User{}, NextID: 1, Sessions: map[string]*Session{}, Settings: map[string]string{}}
+	return &StubStore{Users: map[int64]*User{}, NextID: 1, Sessions: map[string]*Session{}, Settings: map[string]string{}, OIDC: map[string]*OIDCIdentity{}}
 }
 
 func (s *StubStore) byTg(tg int64) *User {
@@ -161,6 +162,44 @@ func (s *StubStore) SessionRevokeAll(_ context.Context, tg int64) error {
 	}
 	return nil
 }
+
+// OIDCIdentityBySubject — см. Store.
+func (s *StubStore) OIDCIdentityBySubject(_ context.Context, issuer, subject string) (*OIDCIdentity, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id := s.OIDC[issuer+"\x00"+subject]; id != nil {
+		c := *id
+		return &c, nil
+	}
+	return nil, ErrNotFound
+}
+
+// OIDCIdentityUpsertTG — см. Store.
+func (s *StubStore) OIDCIdentityUpsertTG(_ context.Context, id *OIDCIdentity) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.OIDC == nil {
+		s.OIDC = map[string]*OIDCIdentity{}
+	}
+	key := id.Issuer + "\x00" + id.Subject
+	if cur := s.OIDC[key]; cur != nil && cur.TgID != id.TgID {
+		return ErrIdentityTaken
+	}
+	for k, v := range s.OIDC {
+		if v.Issuer == id.Issuer && v.TgID == id.TgID && k != key {
+			delete(s.OIDC, k)
+		}
+	}
+	c := *id
+	if c.CreatedAt.IsZero() {
+		c.CreatedAt = time.Now()
+	}
+	s.OIDC[key] = &c
+	return nil
+}
+
+// OIDCIdentityTouch — см. Store.
+func (s *StubStore) OIDCIdentityTouch(_ context.Context, _, _ string) error { return nil }
 
 func lowerASCII(s string) string {
 	b := []byte(s)

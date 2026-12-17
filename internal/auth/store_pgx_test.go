@@ -54,6 +54,10 @@ func storeFixture(t *testing.T) (*PgStore, *pgxpool.Pool) {
 		t.Fatalf("legacy ddl: %v", err)
 	}
 	dbtest.ApplyLegacyDocuments(t, pool) // 00003 меняет document_* таблицы
+	// 00005_accounting создаёт FK на firms(tenant_id, id) — нужен уникальный ключ.
+	if _, err := pool.Exec(context.Background(), `CREATE UNIQUE INDEX IF NOT EXISTS firms_tenant_id_id_uidx ON firms (tenant_id, id)`); err != nil {
+		t.Fatalf("firms unique: %v", err)
+	}
 	migrateUp(t, pool)
 	return NewPgStore(pool), pool
 }
@@ -196,4 +200,40 @@ func TestPgStore_SessionLifecycle(t *testing.T) {
 		t.Fatal("fk violation expected")
 	}
 	var _ *sql.DB
+}
+
+func TestPgStore_OIDCIdentities(t *testing.T) {
+	st, _ := storeFixture(t)
+	ctx := context.Background()
+	const iss = "https://auth.dieza.net"
+	if _, err := st.OIDCIdentityBySubject(ctx, iss, "s1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("empty: %v", err)
+	}
+	if err := st.OIDCIdentityUpsertTG(ctx, &OIDCIdentity{Issuer: iss, Subject: "s1", TgID: 100, Email: "a@b.c", Name: "A"}); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	if id, err := st.OIDCIdentityBySubject(ctx, iss, "s1"); err != nil || id.TgID != 100 || id.Email != "a@b.c" {
+		t.Fatalf("get: %+v %v", id, err)
+	}
+	// Subject, занятый другим tg → ErrIdentityTaken.
+	if err := st.OIDCIdentityUpsertTG(ctx, &OIDCIdentity{Issuer: iss, Subject: "s1", TgID: 200}); !errors.Is(err, ErrIdentityTaken) {
+		t.Fatalf("taken: %v", err)
+	}
+	// Тот же tg с новым subject — заменяет старую привязку.
+	if err := st.OIDCIdentityUpsertTG(ctx, &OIDCIdentity{Issuer: iss, Subject: "s2", TgID: 100}); err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	if _, err := st.OIDCIdentityBySubject(ctx, iss, "s1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old subject остался: %v", err)
+	}
+	if id, err := st.OIDCIdentityBySubject(ctx, iss, "s2"); err != nil || id.TgID != 100 {
+		t.Fatalf("new subject: %+v %v", id, err)
+	}
+	// Другой issuer с тем же subject — отдельная привязка.
+	if err := st.OIDCIdentityUpsertTG(ctx, &OIDCIdentity{Issuer: "https://other", Subject: "s2", TgID: 300}); err != nil {
+		t.Fatalf("other issuer: %v", err)
+	}
+	if err := st.OIDCIdentityTouch(ctx, iss, "s2"); err != nil {
+		t.Fatalf("touch: %v", err)
+	}
 }

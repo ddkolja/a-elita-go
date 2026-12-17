@@ -50,6 +50,11 @@ type Config struct {
 	AllowedTgIDs string `yaml:"ALLOWED_TG_IDS"`
 	// ACCT_DRAFT — воркер создаёт черновики проводок по распознанным документам.
 	AcctDraft bool `yaml:"ACCT_DRAFT"`
+	// OIDC_ISSUER / OIDC_CLIENT_ID / OIDC_REDIRECT_URI — вход через auth.dieza.net
+	// (публичный OIDC-клиент, Authorization Code + PKCE). Пусто — вход через DIEZA выключен.
+	OIDCIssuer      string `yaml:"OIDC_ISSUER"`
+	OIDCClientID    string `yaml:"OIDC_CLIENT_ID"`
+	OIDCRedirectURI string `yaml:"OIDC_REDIRECT_URI"`
 }
 
 // Load собирает конфиг: дефолты → yaml (path может быть пустым) → .env → env.

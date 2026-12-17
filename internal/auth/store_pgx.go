@@ -185,4 +185,43 @@ func (s *PgStore) SessionRevokeAll(ctx context.Context, tg int64) error {
 	return err
 }
 
+// OIDCIdentityBySubject — см. Store.
+func (s *PgStore) OIDCIdentityBySubject(ctx context.Context, issuer, subject string) (*OIDCIdentity, error) {
+	var id OIDCIdentity
+	err := s.db.QueryRow(ctx, `SELECT issuer, subject, tg_id, email, name, created_at
+FROM oidc_identities WHERE issuer = $1 AND subject = $2`, issuer, subject).
+		Scan(&id.Issuer, &id.Subject, &id.TgID, &id.Email, &id.Name, &id.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("auth: oidc identity: %w", err)
+	}
+	return &id, nil
+}
+
+// OIDCIdentityUpsertTG — см. Store: повторная привязка того же tg перезаписывает subject;
+// subject, занятый другим tg, — ErrIdentityTaken (unique issuer+subject).
+func (s *PgStore) OIDCIdentityUpsertTG(ctx context.Context, id *OIDCIdentity) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO oidc_identities (issuer, subject, tg_id, email, name)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (issuer, tg_id) DO UPDATE
+SET subject = EXCLUDED.subject, email = EXCLUDED.email, name = EXCLUDED.name, last_login_at = now()`,
+		id.Issuer, id.Subject, id.TgID, id.Email, id.Name)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return ErrIdentityTaken
+		}
+		return fmt.Errorf("auth: oidc identity upsert: %w", err)
+	}
+	return nil
+}
+
+// OIDCIdentityTouch — см. Store.
+func (s *PgStore) OIDCIdentityTouch(ctx context.Context, issuer, subject string) error {
+	_, err := s.db.Exec(ctx, `UPDATE oidc_identities SET last_login_at = now() WHERE issuer = $1 AND subject = $2`, issuer, subject)
+	return err
+}
+
 var _ Store = (*PgStore)(nil)
