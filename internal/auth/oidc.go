@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -412,7 +413,10 @@ func decodeOIDCState(v string, secret []byte, now time.Time) (*oidcState, error)
 func (s *Service) LoginOIDC(ctx context.Context, c *OIDCClaims) (*Principal, string, error) {
 	id, err := s.store.OIDCIdentityBySubject(ctx, c.Issuer, c.Subject)
 	if errors.Is(err, ErrNotFound) {
-		return nil, "", ErrNotLinked
+		if !s.opts.OIDCSignup {
+			return nil, "", ErrNotLinked
+		}
+		return s.signupOIDC(ctx, c)
 	}
 	if err != nil {
 		return nil, "", err
@@ -446,4 +450,56 @@ func (s *Service) LinkOIDC(ctx context.Context, tgID int64, c *OIDCClaims) error
 	return s.store.OIDCIdentityUpsertTG(ctx, &OIDCIdentity{
 		Issuer: c.Issuer, Subject: c.Subject, TgID: tgID, Email: c.Email, Name: name,
 	})
+}
+
+// oidcPlaceholderTgID — служебный tg_id нового пользователя без Telegram. Диапазон
+// ниже -9·10^15 не пересекается ни с id пользователей Telegram, ни с id чатов (-100…),
+// и стабилен для пары (issuer, subject).
+func oidcPlaceholderTgID(issuer, subject string) int64 {
+	sum := sha256.Sum256([]byte(issuer + "\x00" + subject))
+	return -9_000_000_000_000_000 - int64(binary.BigEndian.Uint64(sum[:8])%1_000_000_000_000_000)
+}
+
+// signupOIDC — первый вход незнакомого DIEZA-аккаунта: менеджер без фирм и разделов
+// в первом тенанте, привязка identity и сессия. Владельцу уходит уведомление.
+func (s *Service) signupOIDC(ctx context.Context, c *OIDCClaims) (*Principal, string, error) {
+	tg := oidcPlaceholderTgID(c.Issuer, c.Subject)
+	name := strings.TrimSpace(c.Name)
+	if name == "" {
+		name, _, _ = strings.Cut(c.Email, "@")
+	}
+	if name == "" {
+		name = "Пользователь DIEZA"
+	}
+	if len(name) > 80 {
+		name = name[:80]
+	}
+	t1, err := s.store.TenantFirst(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	nu := &User{Name: name, Role: "manager", Enabled: true, TgID: &tg}
+	if t1 != nil {
+		nu.TenantID = &t1.ID
+	}
+	id, err := s.store.UserAdd(ctx, nu)
+	if err != nil {
+		return nil, "", fmt.Errorf("oidc signup: user: %w", err)
+	}
+	nu.ID = id
+	if err := s.store.OIDCIdentityUpsertTG(ctx, &OIDCIdentity{
+		Issuer: c.Issuer, Subject: c.Subject, TgID: tg, Email: c.Email, Name: name,
+	}); err != nil {
+		return nil, "", fmt.Errorf("oidc signup: identity: %w", err)
+	}
+	slog.InfoContext(ctx, "new user via oidc signup", "user_id", id)
+	if s.notify != nil {
+		s.notify.Login(ctx, nu, c.Email, true)
+	}
+	p := &Principal{TgID: tg, UserID: &nu.ID, Role: nu.Role, Name: nu.Name}
+	tok, err := s.createSession(ctx, p)
+	if err != nil {
+		return nil, "", err
+	}
+	return p, tok, nil
 }

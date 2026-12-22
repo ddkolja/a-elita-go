@@ -55,6 +55,11 @@ type Config struct {
 	OIDCIssuer      string `yaml:"OIDC_ISSUER"`
 	OIDCClientID    string `yaml:"OIDC_CLIENT_ID"`
 	OIDCRedirectURI string `yaml:"OIDC_REDIRECT_URI"`
+	// OIDC_SIGNUP — новый DIEZA-аккаунт без привязки создаёт пользователя CRM (менеджер,
+	// без фирм и разделов, как незнакомец из Telegram). Выключено — только /auth/oidc/link.
+	OIDCSignup bool `yaml:"OIDC_SIGNUP"`
+	// OIDC_ONLY — /login сразу отправляет на вход через DIEZA; виджет Telegram не показывается.
+	OIDCOnly bool `yaml:"OIDC_ONLY"`
 }
 
 // Load собирает конфиг: дефолты → yaml (path может быть пустым) → .env → env.
