@@ -138,6 +138,8 @@ type Options struct {
 	BotToken          string
 	AllowedTgIDs      []int64
 	AdminPasswordHash string
+	// OIDCSignup — создавать пользователя при первом входе через DIEZA без привязки.
+	OIDCSignup bool
 }
 
 // New собирает сервис.

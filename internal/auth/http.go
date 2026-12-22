@@ -19,6 +19,7 @@ type Handlers struct {
 	SystemName   func(ctx context.Context) string // setting system_name, default "CRM"
 	SecureCookie bool
 	OIDC         *OIDCProvider // вход через auth.dieza.net; nil — выключен
+	OIDCOnly     bool          // /login сразу уходит на вход через DIEZA (без Telegram)
 }
 
 // Routes регистрирует маршруты в mux.
@@ -34,6 +35,10 @@ func (h Handlers) Routes(mux *http.ServeMux) {
 }
 
 func (h Handlers) loginPage(w http.ResponseWriter, r *http.Request) {
+	if h.OIDCOnly && h.OIDC != nil && r.URL.Query().Get("e") == "" {
+		http.Redirect(w, r, "/auth/oidc/begin", http.StatusSeeOther)
+		return
+	}
 	errBox := ""
 	switch {
 	case h.BotUsername(r.Context()) == "":

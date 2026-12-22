@@ -44,6 +44,7 @@ func Handler(cfg config.Config, d Deps) http.Handler {
 	if d.Store != nil {
 		svc := auth.New(d.Store, d.Notifier, auth.Options{
 			BotToken: cfg.TelegramToken, AllowedTgIDs: ParseTgIDs(cfg.AllowedTgIDs), AdminPasswordHash: cfg.AdminPasswordHash,
+			OIDCSignup: cfg.OIDCSignup,
 		})
 		store := d.Store
 		authHandlers := auth.Handlers{
@@ -67,6 +68,7 @@ func Handler(cfg config.Config, d Deps) http.Handler {
 			authHandlers.OIDC = auth.NewOIDCProvider(auth.OIDCConfig{
 				Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, RedirectURI: redirect,
 			})
+			authHandlers.OIDCOnly = cfg.OIDCOnly
 		}
 		authHandlers.Routes(mux)
 	}
